@@ -19,15 +19,12 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      PORT: z.coerce.number().int().min(1).max(65535),
       NODE_ENV: test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/outinggo_test
       JWT_SECRET: ci-only-secret-at-least-32-characters-long
       JWT_EXPIRES_IN: 1h
-      GRAPH_FILE: z.string().min(1).default('data/graph.bin'),
-
-      AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
-      AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
       CORS_ORIGIN: http://localhost:5173
     steps:
       - uses: actions/checkout@v4
