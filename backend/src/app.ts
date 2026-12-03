@@ -7,6 +7,7 @@ import { errorHandler } from './middlewares/errorHandler';
 import { notFound } from './middlewares/notFound';
 import { requestLogger } from './middlewares/requestLogger';
 import { authRoutes } from './routes/authRoutes';
+import { meetupRoutes } from './routes/meetupRoutes';
 import { venueRoutes } from './routes/venueRoutes';
 
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ app.get('/api/v1/health', async (_req, res) => {
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', venueRoutes);
+app.use('/api/v1', meetupRoutes);
 
 // Production: serve the built frontend from the same origin as the API.
 if (env.NODE_ENV === 'production') {
