@@ -26,3 +26,4 @@ if (!databaseName.endsWith('_test')) {
 
 process.env.DATABASE_URL = testDatabaseUrl;
 process.env.AUTH_RATE_LIMIT_MAX = '1000';
+process.env.JOIN_RATE_LIMIT_MAX = '1000';
