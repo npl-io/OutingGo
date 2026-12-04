@@ -285,3 +285,21 @@ CREATE TRIGGER trg_notifications_updated_at BEFORE UPDATE ON notifications FOR E
 CREATE TRIGGER trg_meetup_participants_updated_at BEFORE UPDATE ON meetup_participants FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_meetup_candidates_updated_at BEFORE UPDATE ON meetup_candidates FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_meetup_votes_updated_at BEFORE UPDATE ON meetup_votes FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ============================================================================
+-- T4.2: recommendation support (re-runnable)
+-- meetup_participants.lat/lng and meetup_candidates already exist above.
+-- ============================================================================
+
+ALTER TABLE meetup_candidates
+    ADD COLUMN IF NOT EXISTS max_sec INT NOT NULL DEFAULT 0 CHECK (max_sec >= 0);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'uq_meetup_candidates_meetup_rank'
+    ) THEN
+        ALTER TABLE meetup_candidates
+            ADD CONSTRAINT uq_meetup_candidates_meetup_rank UNIQUE (meetup_id, rank);
+    END IF;
+END $$;

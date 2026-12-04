@@ -164,3 +164,41 @@ export async function listActiveDistricts(): Promise<string[]> {
   );
   return result.rows.map((row) => row.district);
 }
+
+export interface RecommendableVenue {
+  id: number;
+  lat: number;
+  lng: number;
+  openingTime: string;
+  closingTime: string;
+}
+
+/** Active venues (in an active category) of the category; all categories when null. */
+export async function listRecommendableVenues(
+  categoryId: number | null,
+): Promise<RecommendableVenue[]> {
+  const result = await query<{
+    id: number;
+    lat: number;
+    lng: number;
+    opening_time: string;
+    closing_time: string;
+  }>(
+    `SELECT v.id, v.lat, v.lng,
+            to_char(v.opening_time, 'HH24:MI') AS opening_time,
+            to_char(v.closing_time, 'HH24:MI') AS closing_time
+     FROM venues v
+     JOIN categories c ON c.id = v.category_id
+     WHERE v.is_active = TRUE AND c.is_active = TRUE
+       AND ($1::bigint IS NULL OR v.category_id = $1::bigint)
+     ORDER BY v.id ASC`,
+    [categoryId],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    lat: row.lat,
+    lng: row.lng,
+    openingTime: row.opening_time,
+    closingTime: row.closing_time,
+  }));
+}

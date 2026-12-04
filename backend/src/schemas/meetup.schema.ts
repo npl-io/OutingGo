@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RECOMMEND_DEFAULT_TOP_N, RECOMMEND_MAX_TOP_N } from '../config/constants';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from './venue.schema';
 
 export const MEETUP_STATUSES = ['OPEN', 'CONFIRMED', 'COMPLETED', 'CANCELLED'] as const;
@@ -105,6 +106,29 @@ export const meetupParticipantParamsSchema = z.object({
     ),
 });
 
+export const setLocationSchema = z.object({
+  lat: z.number().min(-90, 'lat must be between -90 and 90').max(90, 'lat must be between -90 and 90'),
+  lng: z
+    .number()
+    .min(-180, 'lng must be between -180 and 180')
+    .max(180, 'lng must be between -180 and 180'),
+});
+
+// The body is optional: an empty POST means "use the defaults".
+export const recommendSchema = z
+  .object({
+    topN: z
+      .number()
+      .int('topN must be an integer')
+      .min(1, 'topN must be at least 1')
+      .max(RECOMMEND_MAX_TOP_N, `topN must be at most ${RECOMMEND_MAX_TOP_N}`)
+      .optional(),
+  })
+  .optional()
+  .transform((body) => ({ topN: body?.topN ?? RECOMMEND_DEFAULT_TOP_N }));
+
+export type SetLocationInput = z.output<typeof setLocationSchema>;
+export type RecommendInput = z.output<typeof recommendSchema>;
 export type CreateMeetupInput = z.output<typeof createMeetupSchema>;
 export type UpdateMeetupInput = z.output<typeof updateMeetupSchema>;
 export type JoinMeetupInput = z.output<typeof joinMeetupSchema>;

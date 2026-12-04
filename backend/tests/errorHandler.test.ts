@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Request, Response } from 'express';
+import { EngineError, type EngineErrorCode } from '../src/engine/errors';
 import { AppError } from '../src/errors/AppError';
 import { errorHandler } from '../src/middlewares/errorHandler';
 
@@ -75,5 +76,61 @@ describe('errorHandler', () => {
         process.env.NODE_ENV = previous;
       }
     }
+  });
+
+  describe('EngineError mapping', () => {
+    const cases: [EngineErrorCode, number, string][] = [
+      ['INVALID_INPUT', 422, 'VALIDATION_ERROR'],
+      ['MEMBER_OUT_OF_COVERAGE', 422, 'OUT_OF_COVERAGE'],
+      ['NOT_ENOUGH_MEMBERS', 409, 'NOT_ENOUGH_MEMBERS'],
+      ['GRAPH_NOT_LOADED', 503, 'GRAPH_NOT_LOADED'],
+      ['INVALID_GRAPH_FILE', 500, 'INTERNAL_ERROR'],
+    ];
+
+    it.each(cases)('maps %s to %i %s', (engineCode, status, code) => {
+      const { res, state } = createMockResponse();
+      vi.spyOn(console, 'error').mockImplementation(() => { });
+
+      errorHandler(new EngineError(engineCode, 'engine message'), mockReq, res, noop);
+
+      expect(state.statusCode).toBe(status);
+      expect(state.body).toMatchObject({ error: { code } });
+    });
+
+    it('keeps the member id for MEMBER_OUT_OF_COVERAGE', () => {
+      const { res, state } = createMockResponse();
+
+      errorHandler(
+        new EngineError('MEMBER_OUT_OF_COVERAGE', 'too far', { memberId: 7 }),
+        mockReq,
+        res,
+        noop,
+      );
+
+      expect(state.body).toMatchObject({ error: { details: { memberId: 7 } } });
+    });
+
+    it('reports the failing field for INVALID_INPUT', () => {
+      const { res, state } = createMockResponse();
+
+      errorHandler(new EngineError('INVALID_INPUT', 'bad topN', { field: 'topN' }), mockReq, res, noop);
+
+      expect(state.body).toMatchObject({
+        error: { details: [{ field: 'topN', message: 'bad topN' }] },
+      });
+    });
+
+    it('does not leak the graph path or the real message of server-side errors', () => {
+      const secret = 'C:\\srv\\data\\graph.bin';
+      for (const engineCode of ['GRAPH_NOT_LOADED', 'INVALID_GRAPH_FILE'] as const) {
+        const { res, state } = createMockResponse();
+        const log = vi.spyOn(console, 'error').mockImplementation(() => { });
+
+        errorHandler(new EngineError(engineCode, `Graph file not found at ${secret}`), mockReq, res, noop);
+
+        expect(JSON.stringify(state.body)).not.toContain('graph.bin');
+        expect(log).toHaveBeenCalled();
+      }
+    });
   });
 });

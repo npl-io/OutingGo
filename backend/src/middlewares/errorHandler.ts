@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
+import { EngineError } from '../engine/errors';
 import { AppError } from '../errors/AppError';
+import { mapEngineError } from '../errors/mapEngineError';
 
 type ErrorEnvelope = {
   error: {
@@ -26,11 +28,13 @@ export function errorHandler(
   let message = 'Internal server error';
   let details: unknown;
 
-  if (err instanceof AppError) {
-    code = err.code;
-    httpStatus = err.httpStatus;
-    message = err.message;
-    details = err.details;
+  const known = err instanceof EngineError ? mapEngineError(err) : err;
+
+  if (known instanceof AppError) {
+    code = known.code;
+    httpStatus = known.httpStatus;
+    message = known.message;
+    details = known.details;
   } else if (err instanceof Error) {
     if (process.env.NODE_ENV !== 'production') {
       message = err.message;
@@ -44,7 +48,13 @@ export function errorHandler(
     body.error.details = details;
   }
 
-  if (process.env.NODE_ENV !== 'production' && err instanceof Error && err.stack !== undefined) {
+  // An engine error's stack repeats its raw message, which may hold file paths.
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    err instanceof Error &&
+    !(err instanceof EngineError) &&
+    err.stack !== undefined
+  ) {
     body.error.stack = err.stack;
   }
 
