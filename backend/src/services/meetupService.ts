@@ -1,8 +1,10 @@
+import type { PoolClient } from 'pg';
 import { INVITE_CODE_MAX_ATTEMPTS, MAX_PARTICIPANTS } from '../config/constants';
 import { withTransaction } from '../db/transaction';
 import { AppError } from '../errors/AppError';
 import { generateInviteCode } from '../lib/inviteCode';
 import * as meetupRepository from '../repositories/meetupRepository';
+import * as meetupWorkflowRepository from '../repositories/meetupWorkflowRepository';
 import type {
   MeetupDetails,
   MeetupSummary,
@@ -60,8 +62,8 @@ export function requireOpen(meetup: MeetupSummary): void {
   }
 }
 
-async function loadDetails(meetupId: number): Promise<MeetupDetails> {
-  const details = await meetupRepository.findMeetupDetails(meetupId);
+export async function loadDetails(meetupId: number, viewerId: number): Promise<MeetupDetails> {
+  const details = await meetupRepository.findMeetupDetails(meetupId, viewerId);
   if (details === null) {
     throw meetupNotFound();
   }
@@ -88,7 +90,7 @@ export async function createMeetup(
         await meetupRepository.insertParticipant(client, id, creatorId, 'LEADER');
         return id;
       });
-      return loadDetails(meetupId);
+      return loadDetails(meetupId, creatorId);
     } catch (error) {
       // The only unique column in this transaction is meetups.invite_code.
       if (!isUniqueViolation(error)) {
@@ -114,7 +116,7 @@ export function listMeetups(
 export async function getMeetup(meetupId: number, userId: number): Promise<MeetupDetails> {
   await loadMeetupOrThrow(meetupId);
   await requireMembership(meetupId, userId);
-  return loadDetails(meetupId);
+  return loadDetails(meetupId, userId);
 }
 
 export async function updateMeetup(
@@ -148,7 +150,7 @@ export async function updateMeetup(
   }
 
   await meetupRepository.updateMeetup(meetupId, patch, userId);
-  return loadDetails(meetupId);
+  return loadDetails(meetupId, userId);
 }
 
 export async function joinMeetup(
@@ -187,7 +189,28 @@ export async function joinMeetup(
     return meetup.id;
   });
 
-  return loadDetails(meetupId);
+  return loadDetails(meetupId, userId);
+}
+
+/**
+ * Removes a participant and their vote. The meetup row lock serializes this with
+ * vote/confirm, and the status is re-checked so a confirm cannot be bypassed.
+ * Candidates computed earlier stay as a snapshot.
+ */
+async function dropParticipant(
+  client: PoolClient,
+  meetupId: number,
+  userId: number,
+): Promise<number> {
+  const locked = await meetupWorkflowRepository.lockMeetup(client, meetupId, 'UPDATE');
+  if (locked === null) {
+    throw meetupNotFound();
+  }
+  if (locked.status !== 'OPEN') {
+    throw new AppError('MEETUP_NOT_OPEN', 409, 'Meetup is not open');
+  }
+  await meetupWorkflowRepository.deleteVote(client, meetupId, userId);
+  return meetupRepository.deleteParticipant(client, meetupId, userId);
 }
 
 export async function leaveMeetup(meetupId: number, userId: number): Promise<void> {
@@ -198,7 +221,9 @@ export async function leaveMeetup(meetupId: number, userId: number): Promise<voi
   }
   requireOpen(meetup);
 
-  await meetupRepository.deleteParticipant(meetupId, userId);
+  await withTransaction(async (client) => {
+    await dropParticipant(client, meetupId, userId);
+  });
 }
 
 export async function removeParticipant(
@@ -216,8 +241,10 @@ export async function removeParticipant(
   }
   requireOpen(meetup);
 
-  const removed = await meetupRepository.deleteParticipant(meetupId, targetUserId);
-  if (removed === 0) {
-    throw new AppError('PARTICIPANT_NOT_FOUND', 404, 'Participant not found');
-  }
+  await withTransaction(async (client) => {
+    const removed = await dropParticipant(client, meetupId, targetUserId);
+    if (removed === 0) {
+      throw new AppError('PARTICIPANT_NOT_FOUND', 404, 'Participant not found');
+    }
+  });
 }

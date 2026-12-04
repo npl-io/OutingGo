@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { env } from '../config/env';
 import {
+  cancelMeetup,
+  completeMeetup,
+  confirmMeetup,
   createMeetup,
+  getResults,
+  vote,
   getCandidates,
   getMeetup,
   joinMeetup,
@@ -16,6 +21,9 @@ import { authenticate } from '../middlewares/authenticate';
 import { createAuthRateLimiter } from '../middlewares/rateLimiters';
 import { validate } from '../middlewares/validate';
 import {
+  cancelSchema,
+  confirmSchema,
+  voteSchema,
   createMeetupSchema,
   joinMeetupSchema,
   meetupIdParamsSchema,
@@ -85,4 +93,34 @@ meetupRoutes.get(
   authenticate,
   validate({ params: meetupIdParamsSchema }),
   getCandidates,
+);
+meetupRoutes.put(
+  '/meetups/:id/vote',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, body: voteSchema }),
+  vote,
+);
+meetupRoutes.get(
+  '/meetups/:id/results',
+  authenticate,
+  validate({ params: meetupIdParamsSchema }),
+  getResults,
+);
+meetupRoutes.post(
+  '/meetups/:id/confirm',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, body: confirmSchema }),
+  confirmMeetup,
+);
+meetupRoutes.post(
+  '/meetups/:id/cancel',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, body: cancelSchema }),
+  cancelMeetup,
+);
+meetupRoutes.post(
+  '/meetups/:id/complete',
+  authenticate,
+  validate({ params: meetupIdParamsSchema }),
+  completeMeetup,
 );

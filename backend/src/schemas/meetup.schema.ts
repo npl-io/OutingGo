@@ -127,6 +127,25 @@ export const recommendSchema = z
   .optional()
   .transform((body) => ({ topN: body?.topN ?? RECOMMEND_DEFAULT_TOP_N }));
 
+const MAX_REASON_LENGTH = 300;
+
+export const voteSchema = z.object({
+  candidateId: z.number().int('candidateId must be an integer').positive('candidateId must be positive'),
+});
+
+export const confirmSchema = voteSchema;
+
+// The reason is validated but not stored: the schema has no column for it.
+export const cancelSchema = z
+  .object({
+    reason: z
+      .string()
+      .max(MAX_REASON_LENGTH, `reason must be at most ${MAX_REASON_LENGTH} characters`)
+      .optional(),
+  })
+  .optional();
+
+export type VoteInput = z.output<typeof voteSchema>;
 export type SetLocationInput = z.output<typeof setLocationSchema>;
 export type RecommendInput = z.output<typeof recommendSchema>;
 export type CreateMeetupInput = z.output<typeof createMeetupSchema>;
