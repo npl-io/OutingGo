@@ -27,9 +27,19 @@ export interface Participant {
   joinedAt: Date;
 }
 
+export interface ConfirmedVenue {
+  id: number;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+}
+
 export interface MeetupDetails extends MeetupSummary {
   inviteCode: string;
   participants: Participant[];
+  confirmedVenue: ConfirmedVenue | null;
+  myVoteCandidateId: number | null;
 }
 
 export interface CreateMeetupRow {
@@ -86,8 +96,19 @@ function toMeetupSummary(row: MeetupRow): MeetupSummary {
   };
 }
 
-function toMeetupDetails(row: MeetupRow, participants: Participant[]): MeetupDetails {
-  return { ...toMeetupSummary(row), inviteCode: row.invite_code, participants };
+function toMeetupDetails(
+  row: MeetupRow,
+  participants: Participant[],
+  confirmedVenue: ConfirmedVenue | null,
+  myVoteCandidateId: number | null,
+): MeetupDetails {
+  return {
+    ...toMeetupSummary(row),
+    inviteCode: row.invite_code,
+    participants,
+    confirmedVenue,
+    myVoteCandidateId,
+  };
 }
 
 // PostgreSQL LIKE uses backslash as the default escape character.
@@ -169,12 +190,34 @@ export async function findMeetupById(id: number): Promise<MeetupSummary | null> 
   return row === null ? null : toMeetupSummary(row);
 }
 
-export async function findMeetupDetails(id: number): Promise<MeetupDetails | null> {
+/** `viewerId` only decides myVoteCandidateId. */
+export async function findMeetupDetails(
+  id: number,
+  viewerId: number,
+): Promise<MeetupDetails | null> {
   const row = await findMeetupRow(id);
   if (row === null) {
     return null;
   }
-  return toMeetupDetails(row, await listParticipants(id));
+  const [participants, venue, vote] = await Promise.all([
+    listParticipants(id),
+    query<ConfirmedVenue>(
+      `SELECT v.id, v.name, v.address, v.lat, v.lng
+       FROM meetups m JOIN venues v ON v.id = m.confirmed_venue_id
+       WHERE m.id = $1::bigint`,
+      [id],
+    ),
+    query<{ candidate_id: number }>(
+      'SELECT candidate_id FROM meetup_votes WHERE meetup_id = $1::bigint AND user_id = $2::bigint',
+      [id, viewerId],
+    ),
+  ]);
+  return toMeetupDetails(
+    row,
+    participants,
+    venue.rows[0] ?? null,
+    vote.rows[0]?.candidate_id ?? null,
+  );
 }
 
 export async function findParticipant(
@@ -284,8 +327,12 @@ export async function updateMeetup(
 }
 
 /** Returns the number of removed rows. */
-export async function deleteParticipant(meetupId: number, userId: number): Promise<number> {
-  const result = await query(
+export async function deleteParticipant(
+  client: PoolClient,
+  meetupId: number,
+  userId: number,
+): Promise<number> {
+  const result = await client.query(
     'DELETE FROM meetup_participants WHERE meetup_id = $1::bigint AND user_id = $2::bigint',
     [meetupId, userId],
   );

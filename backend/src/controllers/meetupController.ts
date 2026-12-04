@@ -6,9 +6,11 @@ import type {
   MeetupListQuery,
   RecommendInput,
   SetLocationInput,
+  VoteInput,
   UpdateMeetupInput,
 } from '../schemas/meetup.schema';
 import * as meetupService from '../services/meetupService';
+import * as workflowService from '../services/meetupWorkflowService';
 import * as recommendationService from '../services/recommendationService';
 
 function requireUserId(req: Request): number {
@@ -95,4 +97,38 @@ export async function getCandidates(req: Request, res: Response): Promise<void> 
     requireUserId(req),
   );
   res.status(200).json({ data: candidates, meta: { pinnedCount, participantCount } });
+}
+
+export async function vote(req: Request, res: Response): Promise<void> {
+  const body = req.body as VoteInput;
+  const data = await workflowService.vote(Number(req.params.id), requireUserId(req), body.candidateId);
+  res.status(200).json({ data });
+}
+
+export async function getResults(req: Request, res: Response): Promise<void> {
+  const { candidates, ...meta } = await workflowService.getResults(
+    Number(req.params.id),
+    requireUserId(req),
+  );
+  res.status(200).json({ data: candidates, meta });
+}
+
+export async function confirmMeetup(req: Request, res: Response): Promise<void> {
+  const body = req.body as VoteInput;
+  const meetup = await workflowService.confirm(
+    Number(req.params.id),
+    requireUserId(req),
+    body.candidateId,
+  );
+  res.status(200).json({ data: { meetup } });
+}
+
+export async function cancelMeetup(req: Request, res: Response): Promise<void> {
+  const meetup = await workflowService.cancel(Number(req.params.id), requireUserId(req));
+  res.status(200).json({ data: { meetup } });
+}
+
+export async function completeMeetup(req: Request, res: Response): Promise<void> {
+  const meetup = await workflowService.complete(Number(req.params.id), requireUserId(req));
+  res.status(200).json({ data: { meetup } });
 }
