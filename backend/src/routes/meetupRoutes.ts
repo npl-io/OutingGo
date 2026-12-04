@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { env } from '../config/env';
 import {
   createMeetup,
+  getCandidates,
   getMeetup,
   joinMeetup,
   leaveMeetup,
   listMeetups,
+  recommend,
   removeParticipant,
+  setLocation,
   updateMeetup,
 } from '../controllers/meetupController';
 import { authenticate } from '../middlewares/authenticate';
@@ -18,6 +21,8 @@ import {
   meetupIdParamsSchema,
   meetupListQuerySchema,
   meetupParticipantParamsSchema,
+  recommendSchema,
+  setLocationSchema,
   updateMeetupSchema,
 } from '../schemas/meetup.schema';
 
@@ -62,4 +67,22 @@ meetupRoutes.delete(
   authenticate,
   validate({ params: meetupParticipantParamsSchema }),
   removeParticipant,
+);
+meetupRoutes.put(
+  '/meetups/:id/me/location',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, body: setLocationSchema }),
+  setLocation,
+);
+meetupRoutes.post(
+  '/meetups/:id/recommend',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, body: recommendSchema }),
+  recommend,
+);
+meetupRoutes.get(
+  '/meetups/:id/candidates',
+  authenticate,
+  validate({ params: meetupIdParamsSchema }),
+  getCandidates,
 );

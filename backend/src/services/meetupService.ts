@@ -26,7 +26,7 @@ function meetupNotFound(): AppError {
   return new AppError('MEETUP_NOT_FOUND', 404, 'Meetup not found');
 }
 
-async function requireMembership(
+export async function requireMembership(
   meetupId: number,
   userId: number,
 ): Promise<{ userId: number; role: ParticipantRole }> {
@@ -37,7 +37,7 @@ async function requireMembership(
   return membership;
 }
 
-async function loadMeetupOrThrow(meetupId: number): Promise<MeetupSummary> {
+export async function loadMeetupOrThrow(meetupId: number): Promise<MeetupSummary> {
   const meetup = await meetupRepository.findMeetupById(meetupId);
   if (meetup === null) {
     throw meetupNotFound();
@@ -54,7 +54,7 @@ async function requireCategory(categoryId: number): Promise<void> {
   }
 }
 
-function requireOpen(meetup: MeetupSummary): void {
+export function requireOpen(meetup: MeetupSummary): void {
   if (meetup.status !== 'OPEN') {
     throw new AppError('MEETUP_NOT_OPEN', 409, 'Meetup is not open');
   }

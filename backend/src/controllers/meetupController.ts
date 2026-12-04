@@ -4,9 +4,12 @@ import type {
   CreateMeetupInput,
   JoinMeetupInput,
   MeetupListQuery,
+  RecommendInput,
+  SetLocationInput,
   UpdateMeetupInput,
 } from '../schemas/meetup.schema';
 import * as meetupService from '../services/meetupService';
+import * as recommendationService from '../services/recommendationService';
 
 function requireUserId(req: Request): number {
   const userId = req.user?.id;
@@ -65,4 +68,31 @@ export async function removeParticipant(req: Request, res: Response): Promise<vo
     Number(req.params.userId),
   );
   res.status(204).end();
+}
+
+export async function setLocation(req: Request, res: Response): Promise<void> {
+  const participant = await recommendationService.setLocation(
+    Number(req.params.id),
+    requireUserId(req),
+    req.body as SetLocationInput,
+  );
+  res.status(200).json({ data: { participant } });
+}
+
+export async function recommend(req: Request, res: Response): Promise<void> {
+  const { candidates, stats, pinnedCount, participantCount } =
+    await recommendationService.runRecommendation(
+      Number(req.params.id),
+      requireUserId(req),
+      req.body as RecommendInput,
+    );
+  res.status(201).json({ data: candidates, meta: { pinnedCount, participantCount, stats } });
+}
+
+export async function getCandidates(req: Request, res: Response): Promise<void> {
+  const { candidates, pinnedCount, participantCount } = await recommendationService.getCandidates(
+    Number(req.params.id),
+    requireUserId(req),
+  );
+  res.status(200).json({ data: candidates, meta: { pinnedCount, participantCount } });
 }
