@@ -383,4 +383,78 @@ describe('meetup workflow integration', () => {
       expect(await candidateIds(id)).toHaveLength(3);
     });
   });
+  describe('end-to-end HTTP lifecycle', () => {
+    it('runs create -> join -> pin -> recommend -> vote -> confirm -> complete over HTTP', async () => {
+      const created = await call('post', API, tokens[0]!, {
+        title: 'Full HTTP meetup',
+        meetingTime: vnTime(),
+        categoryId,
+      });
+      expect(created.status).toBe(201);
+      const meetupId = created.body.data.meetup.id as number;
+      const inviteCode = created.body.data.meetup.inviteCode as string;
+
+      expect((await call('post', `${API}/join`, tokens[1]!, { inviteCode })).status).toBe(200);
+      expect((await call('post', `${API}/join`, tokens[2]!, { inviteCode })).status).toBe(200);
+
+      for (let i = 0; i < 3; i += 1) {
+        const pinned = await call('put', `${API}/${meetupId}/me/location`, tokens[i]!, PINS[i]);
+        expect(pinned.status).toBe(200);
+      }
+
+      const rec = await call('post', `${API}/${meetupId}/recommend`, tokens[0]!, { topN: 3 });
+      expect(rec.status).toBe(201);
+      expect(rec.body.data).toHaveLength(3);
+
+      const candList = await call('get', `${API}/${meetupId}/candidates`, tokens[1]!);
+      expect(candList.status).toBe(200);
+      expect(candList.body.data).toHaveLength(3);
+      expect(candList.body.meta).toEqual({ pinnedCount: 3, participantCount: 3 });
+
+      const initialResults = await results(meetupId, 1);
+      expect(initialResults.status).toBe(200);
+      expect(initialResults.body.meta).toEqual({
+        participantCount: 3,
+        votedCount: 0,
+        myVoteCandidateId: null,
+      });
+      const chosen = initialResults.body.data[0] as {
+        candidateId: number;
+        venue: { id: number };
+      };
+
+      expect((await vote(meetupId, 1, chosen.candidateId)).status).toBe(200);
+      expect((await vote(meetupId, 2, chosen.candidateId)).status).toBe(200);
+
+      const votedResults = await results(meetupId, 0);
+      expect(votedResults.status).toBe(200);
+      expect(votedResults.body.meta).toEqual({
+        participantCount: 3,
+        votedCount: 2,
+        myVoteCandidateId: null,
+      });
+      expect(votedResults.body.data[0].candidateId).toBe(chosen.candidateId);
+      expect(votedResults.body.data[0].voteCount).toBe(2);
+
+      const confirmed = await confirm(meetupId, 0, chosen.candidateId);
+      expect(confirmed.status).toBe(200);
+      expect(confirmed.body.data.meetup.status).toBe('CONFIRMED');
+      expect(confirmed.body.data.meetup.confirmedVenue.id).toBe(chosen.venue.id);
+
+      const lateVote = await vote(meetupId, 0, chosen.candidateId);
+      expect(lateVote.status).toBe(409);
+      expect(lateVote.body.error.code).toBe('MEETUP_NOT_OPEN');
+
+      const completed = await action('complete', meetupId, 0);
+      expect(completed.status).toBe(200);
+      expect(completed.body.data.meetup.status).toBe('COMPLETED');
+
+      const detail = await call('get', `${API}/${meetupId}`, tokens[1]!);
+      expect(detail.status).toBe(200);
+      expect(detail.body.data.meetup.status).toBe('COMPLETED');
+      expect(detail.body.data.meetup.confirmedVenue.id).toBe(chosen.venue.id);
+      expect(detail.body.data.meetup.myVoteCandidateId).toBe(chosen.candidateId);
+      expect(detail.body.data.meetup.participants).toHaveLength(3);
+    });
+  });
 });
