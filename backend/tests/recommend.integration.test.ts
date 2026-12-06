@@ -56,6 +56,7 @@ interface ErrorJson {
 const tokens: string[] = [];
 const userIds: number[] = [];
 let categoryId = 0;
+let emptyCategoryId = 0;
 let nightVenueId = 0;
 let inviteSequence = 0;
 
@@ -130,6 +131,7 @@ async function insertVenue(
 
 interface MeetupInput {
   members: number[];
+  categoryId?: number;
   status?: string;
   meetingTime?: string;
   objective?: string;
@@ -145,7 +147,7 @@ async function insertMeetup(input: MeetupInput): Promise<number> {
     [
       userIds[0],
       input.meetingTime ?? vnTime(19),
-      categoryId,
+      input.categoryId ?? categoryId,
       input.status ?? 'OPEN',
       input.objective ?? 'MIN_TOTAL',
       `REC${String(inviteSequence).padStart(5, '0')}`,
@@ -196,11 +198,15 @@ describe('recommendation integration', () => {
     await createUsers();
 
     const categories = await pool.query<{ id: number }>(
-      `INSERT INTO categories (name, slug) VALUES ('Reco test', 'reco-test'), ('Reco other', 'reco-other')
-       RETURNING id`,
+      `INSERT INTO categories (name, slug)
+      VALUES ('Reco test', 'reco-test'),
+              ('Reco other', 'reco-other'),
+              ('Reco empty', 'reco-empty')
+      RETURNING id`,
     );
     categoryId = categories.rows[0]!.id;
     const otherCategoryId = categories.rows[1]!.id;
+    emptyCategoryId = categories.rows[2]!.id;
 
     for (const [name, lat, lng] of DAY_VENUES) {
       await insertVenue(name, lat, lng, categoryId, '08:00', '22:00');
@@ -208,6 +214,12 @@ describe('recommendation integration', () => {
     nightVenueId = await insertVenue(NIGHT_VENUE[0], NIGHT_VENUE[1], NIGHT_VENUE[2], categoryId, '18:00', '02:00');
     // Same area, other category: must never be recommended.
     await insertVenue('Other category venue', 10.7775, 106.7, otherCategoryId, '00:00', '23:59');
+    await pool.query(
+      `INSERT INTO venues (name, address, lat, lng, category_id, price_level, opening_time, closing_time, is_active)
+      VALUES ('Inactive venue', 'Ho Chi Minh City', 10.7775, 106.7, $1, 2, '00:00', '23:59', FALSE)`,
+      [emptyCategoryId],
+    );
+    
   });
 
   beforeEach(async () => {
@@ -434,6 +446,27 @@ describe('recommendation integration', () => {
       const rows = await storedRanks(id);
       expect(rows.map((r) => r.rank)).toEqual(rows.map((_, i) => i + 1));
       expect(new Set(rows.map((r) => r.venue_id)).size).toBe(rows.length);
+    });
+
+    it('returns 409 NO_VENUE_AVAILABLE when the category has no active venues', async () => {
+      const id = await insertPinnedMeetup({ categoryId: emptyCategoryId });
+      const res = await call('post', `${API}/${id}/recommend`, tokens[0]!, {});
+      expect(res.status).toBe(409);
+      expect(asError(res.body).error.code).toBe('NO_VENUE_AVAILABLE');
+      expect(asError(res.body).error.message).toMatch(/active venue/i);
+    });
+
+    it('returns 503 without leaking a path when the graph is not loaded', async () => {
+      const id = await insertPinnedMeetup();
+      setGraphStore(null);
+      try {
+        const res = await call('post', `${API}/${id}/recommend`, tokens[0]!, {});
+        expect(res.status).toBe(503);
+        expect(asError(res.body).error.code).toBe('GRAPH_NOT_LOADED');
+        expect(JSON.stringify(res.body)).not.toMatch(/graph\.bin|[\\/]/);
+      } finally {
+        setGraphStore(loadGraphStore('data/graph.bin'));
+      }
     });
   });
 

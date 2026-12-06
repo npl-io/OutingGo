@@ -11,7 +11,7 @@ const API = '/api/v1/meetups';
 const USER_COUNT = 8;
 const INVITE_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 
-type Method = 'get' | 'post' | 'patch' | 'delete';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 interface TestResponse {
   status: number;
@@ -51,6 +51,7 @@ interface ErrorJson {
 const tokens: string[] = [];
 const userIds: number[] = [];
 let categoryId = 0;
+let secondCategoryId = 0;
 let inviteSequence = 0;
 
 function futureIso(minutesAhead = 24 * 60): string {
@@ -170,17 +171,20 @@ describe('meetups integration', () => {
     await resetDb();
     await createUsers();
 
-    const category = await pool.query<{ id: number }>(
-      `INSERT INTO categories (name, slug, description, is_active)
-       VALUES ('Restaurant', 'restaurant', 'Places to eat', TRUE)
-       RETURNING id`,
-    );
-    const row = category.rows[0];
-    if (row === undefined) {
-      throw new Error('Category insert returned no row');
-    }
-    categoryId = row.id;
-  });
+    const categories = await pool.query<{ id: number }>(
+    `INSERT INTO categories (name, slug, description, is_active)
+    VALUES ('Restaurant', 'restaurant', 'Places to eat', TRUE),
+            ('Cafe', 'cafe', 'Coffee and tea', TRUE)
+    RETURNING id`,
+  );
+  const firstCategory = categories.rows[0];
+  const secondCategory = categories.rows[1];
+  if (firstCategory === undefined || secondCategory === undefined) {
+    throw new Error('Category insert returned no row');
+  }
+  categoryId = firstCategory.id;
+  secondCategoryId = secondCategory.id;
+});
 
   beforeEach(async () => {
     // Cascades to meetup_participants, meetup_candidates and meetup_votes.
@@ -190,6 +194,34 @@ describe('meetups integration', () => {
 
   afterAll(async () => {
     await closePool();
+  });
+
+  describe('authentication', () => {
+    const protectedRoutes: [Method, string][] = [
+      ['get', API],
+      ['post', `${API}/join`],
+      ['get', `${API}/1`],
+      ['patch', `${API}/1`],
+      ['delete', `${API}/1/members/me`],
+      ['delete', `${API}/1/members/2`],
+      ['put', `${API}/1/me/location`],
+      ['post', `${API}/1/recommend`],
+      ['get', `${API}/1/candidates`],
+      ['put', `${API}/1/vote`],
+      ['get', `${API}/1/results`],
+      ['post', `${API}/1/confirm`],
+      ['post', `${API}/1/cancel`],
+      ['post', `${API}/1/complete`],
+    ];
+
+    it.each(protectedRoutes)(
+      'rejects %s %s without a token with 401',
+      async (method, path) => {
+        const res = await call(method, path, null);
+        expect(res.status).toBe(401);
+        expect(asError(res.body).error.code).toBe('UNAUTHENTICATED');
+      },
+    );
   });
 
   describe('POST /meetups', () => {
@@ -418,7 +450,48 @@ describe('meetups integration', () => {
       expect(res.status).toBe(422);
       expect(asError(res.body).error.code).toBe('VALIDATION_ERROR');
     });
+
+    it('rejects an unknown categoryId and a past meetingTime with 422', async () => {
+      const fixture = await insertMeetup({ title: 'Bad patch', leaderIndex: 0 });
+
+      const badCategory = await call('patch', `${API}/${fixture.id}`, tokens[0], {
+        categoryId: 999_999,
+      });
+      expect(badCategory.status).toBe(422);
+      expect(asError(badCategory.body).error.code).toBe('VALIDATION_ERROR');
+      expect(asError(badCategory.body).error.details).toEqual([
+        { field: 'body.categoryId', message: 'Category does not exist' },
+      ]);
+
+      const pastTime = await call('patch', `${API}/${fixture.id}`, tokens[0], {
+        meetingTime: new Date(Date.now() - 60_000).toISOString(),
+      });
+      expect(pastTime.status).toBe(422);
+      expect(asError(pastTime.body).error.code).toBe('VALIDATION_ERROR');
+      expect(asError(pastTime.body).error.details?.map((detail) => detail.field)).toContain(
+        'body.meetingTime',
+      );
+    });
+    it('refuses to edit CANCELLED and COMPLETED meetups', async () => {
+      for (const status of ['CANCELLED', 'COMPLETED']) {
+        const fixture = await insertMeetup({ title: `Locked ${status}`, leaderIndex: 0, status });
+        const res = await call('patch', `${API}/${fixture.id}`, tokens[0], { title: 'Too late' });
+        expect(res.status).toBe(409);
+        expect(asError(res.body).error.code).toBe('MEETUP_NOT_OPEN');
+      }
+    });
+    it('lets the leader update categoryId to another existing category', async () => {
+      const fixture = await insertMeetup({ title: 'Switch category', leaderIndex: 0 });
+
+      const res = await call('patch', `${API}/${fixture.id}`, tokens[0], {
+        categoryId: secondCategoryId,
+      });
+      expect(res.status).toBe(200);
+      expect(asMeetup(res.body).category).toEqual({ id: secondCategoryId, name: 'Cafe' });
+    });
   });
+
+  
 
   describe('POST /meetups/join', () => {
     it('joins with the invite code', async () => {
@@ -580,6 +653,46 @@ describe('meetups integration', () => {
       const unknown = await call('delete', `${API}/${fixture.id}/members/${userIds[5]}`, tokens[0]);
       expect(unknown.status).toBe(404);
       expect(asError(unknown.body).error.code).toBe('PARTICIPANT_NOT_FOUND');
+    });
+    it('refuses leave and remove when the meetup is no longer OPEN', async () => {
+      for (const status of ['CONFIRMED', 'CANCELLED', 'COMPLETED']) {
+        const fixture = await insertMeetup({
+          title: `Locked ${status}`,
+          leaderIndex: 0,
+          memberIndexes: [1],
+          status,
+        });
+
+        const leaveRes = await call('delete', `${API}/${fixture.id}/members/me`, tokens[1]);
+        expect(leaveRes.status).toBe(409);
+        expect(asError(leaveRes.body).error.code).toBe('MEETUP_NOT_OPEN');
+
+        const removeRes = await call(
+          'delete',
+          `${API}/${fixture.id}/members/${userIds[1]}`,
+          tokens[0],
+        );
+        expect(removeRes.status).toBe(409);
+        expect(asError(removeRes.body).error.code).toBe('MEETUP_NOT_OPEN');
+
+        expect(await participantIds(fixture.id)).toEqual([userIds[0], userIds[1]]);
+      }
+    });
+    it('hides the meetup from a non-member trying to remove a participant', async () => {
+      const fixture = await insertMeetup({
+        title: 'Private roster',
+        leaderIndex: 0,
+        memberIndexes: [1],
+      });
+
+      const res = await call(
+        'delete',
+        `${API}/${fixture.id}/members/${userIds[1]}`,
+        tokens[4],
+      );
+      expect(res.status).toBe(404);
+      expect(asError(res.body).error.code).toBe('MEETUP_NOT_FOUND');
+      expect(await participantIds(fixture.id)).toEqual([userIds[0], userIds[1]]);
     });
   });
 });
