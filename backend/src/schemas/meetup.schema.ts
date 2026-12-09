@@ -79,6 +79,23 @@ export const meetupListQuerySchema = z.object({
   ),
 });
 
+  export const meetupListQuerySchema = z.object({
+  status: z.preprocess(emptyToUndefined, z.enum(MEETUP_STATUSES).optional()),
+  categoryId: z.preprocess(emptyToUndefined, positiveIntString.optional()),
+  q: z.preprocess(emptyToUndefined, z.string().trim().max(MAX_Q_LENGTH).optional()),
+  page: z.preprocess(emptyToUndefined, positiveIntString.default(1)),
+  pageSize: z.preprocess(
+    emptyToUndefined,
+    positiveIntString
+      .refine(
+        (value) => PAGE_SIZES.includes(value),
+        `pageSize must be one of ${PAGE_SIZES.join(', ')}`,
+      )
+      .default(DEFAULT_PAGE_SIZE),
+  ),
+});
+
+
 export const meetupIdParamsSchema = z.object({
   id: z
     .string()
