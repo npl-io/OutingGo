@@ -15,16 +15,41 @@ export default function Layout(): ReactElement {
               OutingGo
             </Link>
             {authenticated ? (
-              <NavLink
-                to="/venues"
-                className={({ isActive }) =>
-                  isActive
-                    ? 'text-sm font-semibold text-blue-600'
-                    : 'text-sm font-medium text-gray-700 hover:text-gray-900'
-                }
-              >
-                Venues
-              </NavLink>
+              <nav className="flex items-center gap-4">
+                  <NavLink
+                    to="/venues"
+                    className={({ isActive }) =>
+                      isActive
+                        ? 'text-sm font-semibold text-blue-600'
+                        : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                    }
+                  >
+                    Venues
+                  </NavLink>
+                  <NavLink
+                    to="/meetups"
+                    className={({ isActive }) =>
+                      isActive
+                        ? 'text-sm font-semibold text-blue-600'
+                        : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                    }
+                  >
+                    Meetups
+                  </NavLink>
+                  {user?.role === 'ADMIN' ? (
+                    <NavLink
+                      to="/admin"
+                      className={({ isActive }) =>
+                        isActive
+                          ? 'text-sm font-semibold text-blue-600'
+                          : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                      }
+                    >
+                      Admin
+                    </NavLink>
+            ) : null}
+          </nav>
+
             ) : null}
           </div>
           {authenticated && user ? (
