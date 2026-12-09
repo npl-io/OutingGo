@@ -9,6 +9,7 @@ import { requestLogger } from './middlewares/requestLogger';
 import { authRoutes } from './routes/authRoutes';
 import { meetupRoutes } from './routes/meetupRoutes';
 import { venueRoutes } from './routes/venueRoutes';
+import { reviewRoutes } from './routes/reviewRoutes';
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +43,7 @@ app.get('/api/v1/health', async (_req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', venueRoutes);
 app.use('/api/v1', meetupRoutes);
+app.use('/api/v1', reviewRoutes);
 
 // Production: serve the built frontend from the same origin as the API.
 if (env.NODE_ENV === 'production') {
