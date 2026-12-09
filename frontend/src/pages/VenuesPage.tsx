@@ -16,6 +16,9 @@ import type { VenueFilters } from '../lib/venueQuery'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import VenueCard from '../components/VenueCard'
 import Pagination from '../components/Pagination'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PrefixTrie } from '../lib/trie'
+
 
 const CONTROL_CLASS =
   'w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
@@ -115,6 +118,20 @@ export default function VenuesPage(): ReactElement {
 
   const total = data?.meta.total ?? 0
   const venues = data?.data ?? []
+  const trie = useMemo(() => {
+    const t = new PrefixTrie()
+    for (const v of venues) {
+      t.insert(v.name)
+      if (v.district) t.insert(v.district)
+    }
+    return t
+  }, [venues])
+
+  const suggestions = useMemo(
+    () => trie.searchPrefix(searchText, 5),
+    [trie, searchText],
+  )
+
   const from = (filters.page - 1) * filters.pageSize + 1
   const to = Math.min(filters.page * filters.pageSize, total)
   const summaryText =
@@ -125,11 +142,7 @@ export default function VenuesPage(): ReactElement {
         : `Showing ${from}–${to} of ${total} results`
 
   return (
-    <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-bold text-gray-900">Venues</h1>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
+            <div className="relative">
           <label htmlFor="venue-search" className={LABEL_CLASS}>
             Search name or address
           </label>
@@ -141,6 +154,21 @@ export default function VenuesPage(): ReactElement {
             placeholder="Search name or address"
             className={CONTROL_CLASS}
           />
+          {suggestions.length > 0 && searchText.trim() !== '' ? (
+            <ul className="absolute z-10 mt-1 w-full rounded-md border border-gray-200 bg-white shadow-md">
+              {suggestions.map((item) => (
+                <li key={item}>
+                  <button
+                    type="button"
+                    onClick={() => setSearchText(item)}
+                    className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-100"
+                  >
+                    {item}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
 
         <div>
