@@ -270,6 +270,10 @@ export async function listMeetupsForUser(
   if (filters.status !== undefined) {
     conditions.push(`m.status = ${bind(filters.status)}::text`);
   }
+  if (filters.categoryId !== undefined) {
+    params.push(filters.categoryId);
+    conditions.push(`m.category_id = $${params.length}::bigint`);
+  }
   if (filters.q !== undefined) {
     conditions.push(`m.title ILIKE ${bind(`%${escapeLike(filters.q)}%`)}::text`);
   }
