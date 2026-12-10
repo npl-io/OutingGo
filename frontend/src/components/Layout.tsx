@@ -1,10 +1,10 @@
-import type { ReactElement } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
-import { useAuth } from '../auth/useAuth'
+import type { ReactElement } from 'react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useAuth } from '../auth/useAuth';
 
 export default function Layout(): ReactElement {
-  const { user, status, logout } = useAuth()
-  const authenticated = status === 'authenticated' && user !== null
+  const { user, status, logout } = useAuth();
+  const authenticated = status === 'authenticated' && user !== null;
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
@@ -16,40 +16,27 @@ export default function Layout(): ReactElement {
             </Link>
             {authenticated ? (
               <nav className="flex items-center gap-4">
-                  <NavLink
-                    to="/venues"
-                    className={({ isActive }) =>
-                      isActive
-                        ? 'text-sm font-semibold text-blue-600'
-                        : 'text-sm font-medium text-gray-700 hover:text-gray-900'
-                    }
-                  >
-                    Venues
-                  </NavLink>
-                  <NavLink
-                    to="/meetups"
-                    className={({ isActive }) =>
-                      isActive
-                        ? 'text-sm font-semibold text-blue-600'
-                        : 'text-sm font-medium text-gray-700 hover:text-gray-900'
-                    }
-                  >
-                    Meetups
-                  </NavLink>
-                  {user?.role === 'ADMIN' ? (
-                    <NavLink
-                      to="/admin"
-                      className={({ isActive }) =>
-                        isActive
-                          ? 'text-sm font-semibold text-blue-600'
-                          : 'text-sm font-medium text-gray-700 hover:text-gray-900'
-                      }
-                    >
-                      Admin
-                    </NavLink>
-            ) : null}
-          </nav>
-
+                <NavLink
+                  to="/venues"
+                  className={({ isActive }) =>
+                    isActive
+                      ? 'text-sm font-semibold text-blue-600'
+                      : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                  }
+                >
+                  Venues
+                </NavLink>
+                <NavLink
+                  to="/meetups"
+                  className={({ isActive }) =>
+                    isActive
+                      ? 'text-sm font-semibold text-blue-600'
+                      : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                  }
+                >
+                  Meetups
+                </NavLink>
+              </nav>
             ) : null}
           </div>
           {authenticated && user ? (
@@ -85,5 +72,5 @@ export default function Layout(): ReactElement {
         <Outlet />
       </main>
     </div>
-  )
+  );
 }
