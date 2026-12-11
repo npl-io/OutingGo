@@ -55,10 +55,20 @@ export interface MeetupParticipant {
   hasLocation: boolean;
 }
 
+export interface ConfirmedVenue {
+  id: number;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+}
+
 export interface MeetupDetails extends MeetupSummary {
   inviteCode: string;
   participants: MeetupParticipant[];
   myLocation: { lat: number; lng: number } | null;
+  confirmedVenue: ConfirmedVenue | null;
+  myVoteCandidateId: number | null;
 }
 
 export interface CreateMeetupInput {
@@ -110,4 +120,23 @@ export interface CandidateMeta {
 export interface CandidateList {
   candidates: Candidate[];
   meta: CandidateMeta;
+}
+
+export interface ResultCandidate {
+  candidateId: number;
+  rank: number;
+  venue: { id: number; name: string; address: string; district: string | null };
+  voteCount: number;
+  voters: { userId: number; name: string }[];
+}
+
+export interface ResultsMeta {
+  participantCount: number;
+  votedCount: number;
+  myVoteCandidateId: number | null;
+}
+
+export interface VoteResults {
+  candidates: ResultCandidate[];
+  meta: ResultsMeta;
 }

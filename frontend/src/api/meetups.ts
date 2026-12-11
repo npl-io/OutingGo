@@ -10,6 +10,8 @@ import type {
   PageMeta,
   PinnedLocation,
   UpdateMeetupInput,
+  VoteResults,
+  ResultsMeta,
 } from './types';
 
 export function listMeetups(
@@ -79,4 +81,41 @@ export async function getCandidates(id: number): Promise<CandidateList> {
   // apiFetch drops the envelope's meta; apiFetchPage keeps it (its PageMeta type is just wrong here).
   const res = await apiFetchPage<Candidate[]>(`/meetups/${id}/candidates`);
   return { candidates: res.data, meta: res.meta as unknown as CandidateMeta };
+}
+
+export function vote(id: number, candidateId: number): Promise<{ candidateId: number }> {
+  return apiFetch<{ candidateId: number }>(`/meetups/${id}/vote`, {
+    method: 'PUT',
+    body: { candidateId },
+  });
+}
+
+export async function getResults(id: number): Promise<VoteResults> {
+  // Same envelope trick as getCandidates: meta is not page meta.
+  const res = await apiFetchPage<VoteResults['candidates']>(`/meetups/${id}/results`);
+  return { candidates: res.data, meta: res.meta as unknown as ResultsMeta };
+}
+
+export async function confirmMeetup(id: number, candidateId: number): Promise<MeetupDetails> {
+  const res = await apiFetch<{ meetup: MeetupDetails }>(`/meetups/${id}/confirm`, {
+    method: 'POST',
+    body: { candidateId },
+  });
+  return res.meetup;
+}
+
+export async function cancelMeetup(id: number): Promise<MeetupDetails> {
+  const res = await apiFetch<{ meetup: MeetupDetails }>(`/meetups/${id}/cancel`, {
+    method: 'POST',
+    body: {},
+  });
+  return res.meetup;
+}
+
+export async function completeMeetup(id: number): Promise<MeetupDetails> {
+  const res = await apiFetch<{ meetup: MeetupDetails }>(`/meetups/${id}/complete`, {
+    method: 'POST',
+    body: {},
+  });
+  return res.meetup;
 }

@@ -6,6 +6,7 @@ import { getMeetup, leaveMeetup, removeParticipant } from '../api/meetups';
 import { ApiError } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import MeetupLocationSection from '../components/MeetupLocationSection';
+import MeetupResultsSection from '../components/MeetupResultsSection';
 import MeetupStatusBadge from '../components/MeetupStatusBadge';
 import { OBJECTIVE_LABELS, formatVietnamDate, formatVietnamTime } from '../lib/meetupFormat';
 
@@ -224,7 +225,21 @@ export default function MeetupDetailPage(): ReactElement {
       </section>
 
       {me ? (
-        <MeetupLocationSection meetupId={meetupId} isOpen={isOpen} isLeader={isLeader} />
+        <>
+          <MeetupResultsSection
+            meetupId={meetupId}
+            status={meetup.status}
+            isLeader={isLeader}
+            confirmedVenue={meetup.confirmedVenue}
+            onError={setActionError}
+          />
+          <MeetupLocationSection
+            meetupId={meetupId}
+            isOpen={isOpen}
+            isLeader={isLeader}
+            confirmedVenueId={meetup.confirmedVenue?.id ?? null}
+          />
+        </>
       ) : null}
     </div>
   );
