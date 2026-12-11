@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCandidates, recommend, savePinnedLocation } from '../api/meetups';
+import { getCandidates, getMeetup, recommend, savePinnedLocation } from '../api/meetups';
 import { ApiError } from '../api/types';
 import { formatMinutes, messageForErrorCode } from '../lib/meetupFormat';
+import { countPinned } from '../lib/pinnedCount';
 import LeafletMap from './LeafletMap';
 import type { MapMarker } from './LeafletMap';
 
@@ -29,10 +30,15 @@ function errorText(err: unknown): string {
 export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Props): ReactElement {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<LatLng | null>(null);
-  const [saved, setSaved] = useState<LatLng | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Shares the detail page's cache entry, so this never costs an extra request.
+  const meetupQuery = useQuery({
+    queryKey: ['meetup', meetupId],
+    queryFn: () => getMeetup(meetupId),
+  });
 
   const candidatesQuery = useQuery({
     queryKey: ['candidates', meetupId],
@@ -45,12 +51,14 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
 
   const save = useMutation({
     mutationFn: (location: LatLng) => savePinnedLocation(meetupId, location),
-    onSuccess: async (_participant, location) => {
-      setSaved(location);
+    onSuccess: async () => {
       setDraft(null);
       setError(null);
       setMessage('Location saved.');
-      await refreshCandidates();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['meetup', meetupId] }),
+        refreshCandidates(),
+      ]);
     },
     onError: (err) => {
       setMessage(null);
@@ -73,7 +81,8 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
   });
 
   const candidates = useMemo(() => candidatesQuery.data?.candidates ?? [], [candidatesQuery.data]);
-  const meta = candidatesQuery.data?.meta;
+  const participants = meetupQuery.data?.participants ?? [];
+  const saved = meetupQuery.data?.myLocation ?? null;
   const myPoint = draft ?? saved;
 
   const markers = useMemo<MapMarker[]>(() => {
@@ -90,7 +99,7 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
     return list;
   }, [candidates, myPoint]);
 
-  const pinnedCount = meta?.pinnedCount ?? 0;
+  const pinnedCount = countPinned(participants);
   const canFind = pinnedCount >= MIN_PINNED;
 
   return (
@@ -108,9 +117,9 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
           selectedMarkerId={selectedId === null ? null : `venue-${selectedId}`}
           onMapClick={isOpen ? (lat, lng) => setDraft({ lat, lng }) : undefined}
         />
-        {meta ? (
+        {meetupQuery.data ? (
           <p className="text-sm text-gray-700">
-            {meta.pinnedCount} of {meta.participantCount} members have pinned a location
+            {pinnedCount} of {participants.length} members have pinned a location
           </p>
         ) : null}
         {isOpen ? (
@@ -127,13 +136,8 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
                 }
               }}
             >
-              {save.isPending ? 'Saving…' : 'Save my location'}
+              {save.isPending ? 'Saving…' : saved ? 'Update my location' : 'Save my location'}
             </button>
-            {saved && !draft ? (
-              <span className="text-xs text-gray-500">
-                Saved this session; reload shows only the member count.
-              </span>
-            ) : null}
           </div>
         ) : null}
         {error ? (

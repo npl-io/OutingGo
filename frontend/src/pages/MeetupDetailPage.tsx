@@ -195,6 +195,15 @@ export default function MeetupDetailPage(): ReactElement {
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-700">
                   {participant.role}
                 </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    participant.hasLocation
+                      ? 'bg-green-100 text-green-700'
+                      : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {participant.hasLocation ? 'Location set' : 'No location yet'}
+                </span>
                 <span className="text-xs text-gray-500">
                   Joined {formatVietnamDate(participant.joinedAt)}
                 </span>

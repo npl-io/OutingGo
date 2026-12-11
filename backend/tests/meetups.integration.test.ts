@@ -382,6 +382,7 @@ describe('meetups integration', () => {
       ]);
       // Only the minimal user fields, never emails or password hashes.
       expect(Object.keys(meetup.participants[0] ?? {}).sort()).toEqual([
+        'hasLocation',
         'joinedAt',
         'name',
         'role',

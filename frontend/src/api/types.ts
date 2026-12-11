@@ -52,11 +52,13 @@ export interface MeetupParticipant {
   name: string;
   role: ParticipantRole;
   joinedAt: string;
+  hasLocation: boolean;
 }
 
 export interface MeetupDetails extends MeetupSummary {
   inviteCode: string;
   participants: MeetupParticipant[];
+  myLocation: { lat: number; lng: number } | null;
 }
 
 export interface CreateMeetupInput {
