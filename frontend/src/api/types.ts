@@ -74,3 +74,38 @@ export interface ListMeetupsParams {
   status?: MeetupStatus;
   q?: string;
 }
+
+export interface PinnedLocation {
+  userId: number;
+  lat: number;
+  lng: number;
+}
+
+export interface CandidateVenue {
+  id: number;
+  name: string;
+  address: string;
+  district: string | null;
+  lat: number;
+  lng: number;
+  category: { id: number; name: string };
+}
+
+export interface Candidate {
+  rank: number;
+  venue: CandidateVenue;
+  totalSec: number;
+  maxSec: number;
+  spreadSec: number;
+  members: { userId: number; name: string; seconds: number }[];
+}
+
+export interface CandidateMeta {
+  pinnedCount: number;
+  participantCount: number;
+}
+
+export interface CandidateList {
+  candidates: Candidate[];
+  meta: CandidateMeta;
+}

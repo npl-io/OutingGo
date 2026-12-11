@@ -1,10 +1,14 @@
 import { apiFetch, apiFetchPage } from './client';
 import type {
+  Candidate,
+  CandidateList,
+  CandidateMeta,
   CreateMeetupInput,
   ListMeetupsParams,
   MeetupDetails,
   MeetupSummary,
   PageMeta,
+  PinnedLocation,
   UpdateMeetupInput,
 } from './types';
 
@@ -54,4 +58,25 @@ export async function updateMeetup(id: number, patch: UpdateMeetupInput): Promis
     body: patch,
   });
   return res.meetup;
+}
+
+export async function savePinnedLocation(
+  id: number,
+  location: { lat: number; lng: number },
+): Promise<PinnedLocation> {
+  const res = await apiFetch<{ participant: PinnedLocation }>(`/meetups/${id}/me/location`, {
+    method: 'PUT',
+    body: location,
+  });
+  return res.participant;
+}
+
+export function recommend(id: number, input: { topN?: number } = {}): Promise<Candidate[]> {
+  return apiFetch<Candidate[]>(`/meetups/${id}/recommend`, { method: 'POST', body: input });
+}
+
+export async function getCandidates(id: number): Promise<CandidateList> {
+  // apiFetch drops the envelope's meta; apiFetchPage keeps it (its PageMeta type is just wrong here).
+  const res = await apiFetchPage<Candidate[]>(`/meetups/${id}/candidates`);
+  return { candidates: res.data, meta: res.meta as unknown as CandidateMeta };
 }

@@ -39,3 +39,28 @@ export const OBJECTIVE_LABELS: Record<MeetupObjective, string> = {
   MIN_TOTAL: 'Least total travel time',
   MIN_SPREAD: 'Fairest — most similar travel times',
 };
+
+/** Whole minutes: "18 min", or "1 h 05 min" from 60 minutes up. */
+export function formatMinutes(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds / 60));
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const minutes = String(total % 60).padStart(2, '0');
+  return `${hours} h ${minutes} min`;
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  OUT_OF_COVERAGE: 'This spot is too far from a mapped road. Pick a point closer to a street.',
+  NOT_ENOUGH_MEMBERS: 'At least 2 members must pin a location before searching for venues.',
+  NO_VENUE_AVAILABLE: 'No venue of this category is open at the meeting time.',
+  MEETUP_NOT_OPEN: 'This meetup is no longer open.',
+  FORBIDDEN: 'Only the meetup leader can do this.',
+  GRAPH_NOT_LOADED: 'The service is temporarily unavailable. Please try again later.',
+};
+
+const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.';
+
+/** Friendly text for an API error code; unknown codes get a generic message. */
+export function messageForErrorCode(code: string | undefined): string {
+  return (code && ERROR_MESSAGES[code]) || GENERIC_ERROR_MESSAGE;
+}
