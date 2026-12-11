@@ -25,6 +25,12 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   joinedAt: Date;
+  hasLocation: boolean;
+}
+
+export interface LatLng {
+  lat: number;
+  lng: number;
 }
 
 export interface ConfirmedVenue {
@@ -38,6 +44,7 @@ export interface ConfirmedVenue {
 export interface MeetupDetails extends MeetupSummary {
   inviteCode: string;
   participants: Participant[];
+  myLocation: LatLng | null;
   confirmedVenue: ConfirmedVenue | null;
   myVoteCandidateId: number | null;
 }
@@ -74,6 +81,8 @@ interface ParticipantRow {
   full_name: string;
   role: ParticipantRole;
   joined_at: Date;
+  lat: number | null;
+  lng: number | null;
 }
 
 const MEETUP_COLUMNS = `
@@ -99,6 +108,7 @@ function toMeetupSummary(row: MeetupRow): MeetupSummary {
 function toMeetupDetails(
   row: MeetupRow,
   participants: Participant[],
+  myLocation: LatLng | null,
   confirmedVenue: ConfirmedVenue | null,
   myVoteCandidateId: number | null,
 ): MeetupDetails {
@@ -106,6 +116,7 @@ function toMeetupDetails(
     ...toMeetupSummary(row),
     inviteCode: row.invite_code,
     participants,
+    myLocation,
     confirmedVenue,
     myVoteCandidateId,
   };
@@ -190,7 +201,7 @@ export async function findMeetupById(id: number): Promise<MeetupSummary | null> 
   return row === null ? null : toMeetupSummary(row);
 }
 
-/** `viewerId` only decides myVoteCandidateId. */
+/** `viewerId` decides myLocation and myVoteCandidateId. */
 export async function findMeetupDetails(
   id: number,
   viewerId: number,
@@ -199,8 +210,8 @@ export async function findMeetupDetails(
   if (row === null) {
     return null;
   }
-  const [participants, venue, vote] = await Promise.all([
-    listParticipants(id),
+  const [{ participants, myLocation }, venue, vote] = await Promise.all([
+    listParticipants(id, viewerId),
     query<ConfirmedVenue>(
       `SELECT v.id, v.name, v.address, v.lat, v.lng
        FROM meetups m JOIN venues v ON v.id = m.confirmed_venue_id
@@ -215,6 +226,7 @@ export async function findMeetupDetails(
   return toMeetupDetails(
     row,
     participants,
+    myLocation,
     venue.rows[0] ?? null,
     vote.rows[0]?.candidate_id ?? null,
   );
@@ -236,10 +248,16 @@ export async function findParticipant(
   return row === undefined ? null : { userId: row.user_id, role: row.role };
 }
 
-/** Leader first, then join order; only the fields the API exposes. */
-export async function listParticipants(meetupId: number): Promise<Participant[]> {
+/**
+ * Leader first, then join order. Coordinates never leave this function except
+ * the viewer's own: everyone else only gets the hasLocation flag.
+ */
+export async function listParticipants(
+  meetupId: number,
+  viewerId: number,
+): Promise<{ participants: Participant[]; myLocation: LatLng | null }> {
   const result = await query<ParticipantRow>(
-    `SELECT mp.user_id, u.full_name, mp.role, mp.joined_at
+    `SELECT mp.user_id, u.full_name, mp.role, mp.joined_at, mp.lat, mp.lng
      FROM meetup_participants mp
      JOIN users u ON u.id = mp.user_id
      WHERE mp.meetup_id = $1::bigint
@@ -247,12 +265,21 @@ export async function listParticipants(meetupId: number): Promise<Participant[]>
     [meetupId],
   );
 
-  return result.rows.map((row) => ({
-    userId: row.user_id,
-    name: row.full_name,
-    role: row.role,
-    joinedAt: row.joined_at,
-  }));
+  let myLocation: LatLng | null = null;
+  const participants = result.rows.map((row) => {
+    const hasLocation = row.lat !== null && row.lng !== null;
+    if (hasLocation && row.user_id === viewerId) {
+      myLocation = { lat: row.lat as number, lng: row.lng as number };
+    }
+    return {
+      userId: row.user_id,
+      name: row.full_name,
+      role: row.role,
+      joinedAt: row.joined_at,
+      hasLocation,
+    };
+  });
+  return { participants, myLocation };
 }
 
 export async function listMeetupsForUser(

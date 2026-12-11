@@ -503,4 +503,60 @@ describe('recommendation integration', () => {
       expect(asError(res.body).error.code).toBe('MEETUP_NOT_FOUND');
     });
   });
+
+  describe('GET /meetups/:id location fields', () => {
+    interface DetailJson {
+      data: {
+        meetup: {
+          myLocation: { lat: number; lng: number } | null;
+          participants: { userId: number; hasLocation: boolean }[];
+        };
+      };
+    }
+
+    async function detail(id: number, tokenIndex: number): Promise<DetailJson['data']['meetup']> {
+      const res = await call('get', `${API}/${id}`, tokens[tokenIndex]!);
+      expect(res.status).toBe(200);
+      return (res.body as DetailJson).data.meetup;
+    }
+
+    it('starts unpinned, then exposes only my own coordinates', async () => {
+      const id = await insertMeetup({ members: [1] });
+
+      const before = await detail(id, 0);
+      expect(before.myLocation).toBeNull();
+      expect(before.participants.every((p) => !p.hasLocation)).toBe(true);
+
+      const pinned = await call('put', `${API}/${id}/me/location`, tokens[0]!, PIN_A);
+      expect(pinned.status).toBe(200);
+
+      const mine = await detail(id, 0);
+      expect(mine.myLocation).toEqual(PIN_A);
+      expect(mine.participants.find((p) => p.userId === userIds[0])!.hasLocation).toBe(true);
+      expect(mine.participants.find((p) => p.userId === userIds[1])!.hasLocation).toBe(false);
+
+      const res = await call('get', `${API}/${id}`, tokens[1]!);
+      const other = (res.body as DetailJson).data.meetup;
+      expect(other.myLocation).toBeNull();
+      expect(other.participants.find((p) => p.userId === userIds[0])!.hasLocation).toBe(true);
+      const serialized = JSON.stringify(other.participants);
+      expect(serialized).not.toContain(String(PIN_A.lat));
+      expect(serialized).not.toContain(String(PIN_A.lng));
+      expect(serialized).not.toContain('"lat"');
+      expect(serialized).not.toContain('"lng"');
+    });
+
+    it('returns the new point after re-pinning', async () => {
+      const id = await insertMeetup({ members: [] });
+      await call('put', `${API}/${id}/me/location`, tokens[0]!, PIN_A);
+      await call('put', `${API}/${id}/me/location`, tokens[0]!, PIN_B);
+      expect((await detail(id, 0)).myLocation).toEqual(PIN_B);
+    });
+
+    it('still returns 404 for a non-member', async () => {
+      const id = await insertMeetup({ members: [] });
+      const res = await call('get', `${API}/${id}`, tokens[3]!);
+      expect(res.status).toBe(404);
+    });
+  });
 });

@@ -52,11 +52,13 @@ export interface MeetupParticipant {
   name: string;
   role: ParticipantRole;
   joinedAt: string;
+  hasLocation: boolean;
 }
 
 export interface MeetupDetails extends MeetupSummary {
   inviteCode: string;
   participants: MeetupParticipant[];
+  myLocation: { lat: number; lng: number } | null;
 }
 
 export interface CreateMeetupInput {
@@ -73,4 +75,39 @@ export interface ListMeetupsParams {
   pageSize: number;
   status?: MeetupStatus;
   q?: string;
+}
+
+export interface PinnedLocation {
+  userId: number;
+  lat: number;
+  lng: number;
+}
+
+export interface CandidateVenue {
+  id: number;
+  name: string;
+  address: string;
+  district: string | null;
+  lat: number;
+  lng: number;
+  category: { id: number; name: string };
+}
+
+export interface Candidate {
+  rank: number;
+  venue: CandidateVenue;
+  totalSec: number;
+  maxSec: number;
+  spreadSec: number;
+  members: { userId: number; name: string; seconds: number }[];
+}
+
+export interface CandidateMeta {
+  pinnedCount: number;
+  participantCount: number;
+}
+
+export interface CandidateList {
+  candidates: Candidate[];
+  meta: CandidateMeta;
 }

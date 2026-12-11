@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getMeetup, leaveMeetup, removeParticipant } from '../api/meetups';
 import { ApiError } from '../api/types';
 import { useAuth } from '../auth/useAuth';
+import MeetupLocationSection from '../components/MeetupLocationSection';
 import MeetupStatusBadge from '../components/MeetupStatusBadge';
 import { OBJECTIVE_LABELS, formatVietnamDate, formatVietnamTime } from '../lib/meetupFormat';
 
@@ -194,6 +195,15 @@ export default function MeetupDetailPage(): ReactElement {
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-700">
                   {participant.role}
                 </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    participant.hasLocation
+                      ? 'bg-green-100 text-green-700'
+                      : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {participant.hasLocation ? 'Location set' : 'No location yet'}
+                </span>
                 <span className="text-xs text-gray-500">
                   Joined {formatVietnamDate(participant.joinedAt)}
                 </span>
@@ -213,10 +223,9 @@ export default function MeetupDetailPage(): ReactElement {
         </ul>
       </section>
 
-      {/* PLACEHOLDER: replaced by locations, recommendations and voting in the next task. */}
-      <section className="rounded-lg border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-500">
-        Locations &amp; recommendations come next
-      </section>
+      {me ? (
+        <MeetupLocationSection meetupId={meetupId} isOpen={isOpen} isLeader={isLeader} />
+      ) : null}
     </div>
   );
 }
