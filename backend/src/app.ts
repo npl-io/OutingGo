@@ -20,7 +20,17 @@ if (env.NODE_ENV === 'production') {
   app.set('trust proxy', 1);
 }
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        // Map tiles for Leaflet. Only this host is allowed, nothing else.
+        'img-src': ["'self'", 'data:', 'https://tile.openstreetmap.org'],
+      },
+    },
+  }),
+);
 app.use(cors({ origin: env.CORS_ORIGIN }));
 app.use(express.json());
 app.use(requestLogger);
