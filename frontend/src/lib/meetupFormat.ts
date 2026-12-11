@@ -55,6 +55,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   NO_VENUE_AVAILABLE: 'No venue of this category is open at the meeting time.',
   MEETUP_NOT_OPEN: 'This meetup is no longer open.',
   FORBIDDEN: 'Only the meetup leader can do this.',
+  CANDIDATE_NOT_FOUND: 'That venue is no longer in the list. Refresh and try again.',
+  MEETUP_INVALID_TRANSITION: 'This meetup cannot move to that status from its current state.',
+  LOCATION_NOT_SET: 'Pin your location on the map first.',
+  ROUTE_NOT_FOUND: 'No route could be found for this venue.',
   GRAPH_NOT_LOADED: 'The service is temporarily unavailable. Please try again later.',
 };
 

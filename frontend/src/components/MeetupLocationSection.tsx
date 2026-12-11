@@ -16,6 +16,7 @@ interface Props {
   meetupId: number;
   isOpen: boolean;
   isLeader: boolean;
+  confirmedVenueId: number | null;
 }
 
 interface LatLng {
@@ -27,7 +28,12 @@ function errorText(err: unknown): string {
   return err instanceof ApiError ? messageForErrorCode(err.code) : messageForErrorCode(undefined);
 }
 
-export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Props): ReactElement {
+export default function MeetupLocationSection({
+  meetupId,
+  isOpen,
+  isLeader,
+  confirmedVenueId,
+}: Props): ReactElement {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<LatLng | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -72,7 +78,10 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
       setSelectedId(null);
       setError(null);
       setMessage('Venues updated.');
-      await refreshCandidates();
+      await Promise.all([
+        refreshCandidates(),
+        queryClient.invalidateQueries({ queryKey: ['results', meetupId] }),
+      ]);
     },
     onError: (err) => {
       setMessage(null);
@@ -114,7 +123,13 @@ export default function MeetupLocationSection({ meetupId, isOpen, isLeader }: Pr
         <LeafletMap
           className="h-80"
           markers={markers}
-          selectedMarkerId={selectedId === null ? null : `venue-${selectedId}`}
+          selectedMarkerId={
+            confirmedVenueId !== null
+              ? `venue-${confirmedVenueId}`
+              : selectedId === null
+                ? null
+                : `venue-${selectedId}`
+          }
           onMapClick={isOpen ? (lat, lng) => setDraft({ lat, lng }) : undefined}
         />
         {meetupQuery.data ? (
