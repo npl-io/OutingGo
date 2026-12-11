@@ -29,6 +29,8 @@ app.use(
         'img-src': ["'self'", 'data:', 'https://tile.openstreetmap.org'],
       },
     },
+    // OpenStreetMap tile servers reject requests that carry no Referer header.
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }),
 );
 app.use(cors({ origin: env.CORS_ORIGIN }));
