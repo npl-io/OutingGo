@@ -16,6 +16,7 @@ import {
   removeParticipant,
   setLocation,
   updateMeetup,
+  getRoute,
 } from '../controllers/meetupController';
 import { authenticate } from '../middlewares/authenticate';
 import { createAuthRateLimiter } from '../middlewares/rateLimiters';
@@ -32,6 +33,7 @@ import {
   recommendSchema,
   setLocationSchema,
   updateMeetupSchema,
+  meetupRouteQuerySchema,
 } from '../schemas/meetup.schema';
 
 // Invite codes are short enough to be guessed, so join gets its own budget.
@@ -93,6 +95,12 @@ meetupRoutes.get(
   authenticate,
   validate({ params: meetupIdParamsSchema }),
   getCandidates,
+);
+meetupRoutes.get(
+  '/meetups/:id/route',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, query: meetupRouteQuerySchema }),
+  getRoute,
 );
 meetupRoutes.put(
   '/meetups/:id/vote',

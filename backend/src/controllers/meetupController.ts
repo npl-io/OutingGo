@@ -8,6 +8,7 @@ import type {
   SetLocationInput,
   VoteInput,
   UpdateMeetupInput,
+  MeetupRouteQuery,
 } from '../schemas/meetup.schema';
 import * as meetupService from '../services/meetupService';
 import * as workflowService from '../services/meetupWorkflowService';
@@ -97,6 +98,16 @@ export async function getCandidates(req: Request, res: Response): Promise<void> 
     requireUserId(req),
   );
   res.status(200).json({ data: candidates, meta: { pinnedCount, participantCount } });
+}
+
+export async function getRoute(req: Request, res: Response): Promise<void> {
+  const query = res.locals.query as MeetupRouteQuery;
+  const route = await recommendationService.getRoute(
+    Number(req.params.id),
+    requireUserId(req),
+    query.venueId,
+  );
+  res.status(200).json({ data: route });
 }
 
 export async function vote(req: Request, res: Response): Promise<void> {
