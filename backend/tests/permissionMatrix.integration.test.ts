@@ -57,6 +57,7 @@ describe('permission matrix integration', () => {
       ['post', `${API}/meetups/1/recommend`],
       ['get', `${API}/meetups/1/candidates`],
       ['get', `${API}/meetups/1/route`],
+      ['get', `${API}/meetups/1/routes`],
       ['put', `${API}/meetups/1/vote`],
       ['get', `${API}/meetups/1/results`],
       ['post', `${API}/meetups/1/confirm`],
@@ -671,6 +672,67 @@ describe('permission matrix integration', () => {
       const res = await getRoute(fixture.id, 'LEADER', '');
       expect(res.status).toBe(422);
       expect(errorCode(res.body)).toBe('VALIDATION_ERROR');
+    });
+  });
+  describe('group routes endpoint (GET /meetups/:id/routes)', () => {
+    beforeEach(async () => {
+      await resetMeetups();
+    });
+
+    const expected: Record<ActorRole, number> = {
+      anonymous: 401,
+      USER: 404,
+      MODERATOR: 404,
+      ADMIN: 404,
+      LEADER: 200,
+      MEMBER: 200,
+      outsider: 404,
+    };
+
+    it.each(Object.entries(expected) as [ActorRole, number][])(
+      'GET /meetups/:id/routes as %s -> %i',
+      async (role, status) => {
+        const fixture = await insertMeetupFixture(ctx, 'OPEN');
+        const res = await callApi(
+          'get',
+          `${API}/meetups/${fixture.id}/routes?venueId=${ctx.venueId}`,
+          ctx.tokens[role],
+        );
+        expect(res.status).toBe(status);
+        if (status >= 400) {
+          expect(errorCode(res.body)).toBe(ERROR_CODES[status]);
+        }
+      },
+    );
+
+    it('returns every pinned member and omits the unpinned one', async () => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const res = await callApi(
+        'get',
+        `${API}/meetups/${fixture.id}/routes?venueId=${ctx.venueId}`,
+        ctx.tokens.MEMBER,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        data: {
+          userId: number;
+          name: string;
+          seconds: number;
+          distanceM: number;
+          path: unknown[];
+        }[];
+        meta: { venueId: number };
+      };
+      expect(body.meta.venueId).toBe(ctx.venueId);
+      expect(body.data.map((r) => r.userId)).toEqual([ctx.userIds.leader, ctx.userIds.member]);
+      expect(body.data.map((r) => r.name)).toEqual(['Matrix Leader', 'Matrix Member']);
+      expect(body.data.some((r) => r.userId === ctx.userIds.memberTarget)).toBe(false);
+      for (const route of body.data) {
+        expect(route.seconds).toBeGreaterThan(0);
+        expect(route.distanceM).toBeGreaterThan(0);
+        expect(route.path.length).toBeGreaterThanOrEqual(2);
+      }
+      expect(JSON.stringify(body)).not.toContain('@');
     });
   });
 });

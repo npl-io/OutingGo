@@ -384,6 +384,7 @@ describe('meetups integration', () => {
       expect(Object.keys(meetup.participants[0] ?? {}).sort()).toEqual([
         'hasLocation',
         'joinedAt',
+        'location',
         'name',
         'role',
         'userId',

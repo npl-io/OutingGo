@@ -6,14 +6,20 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getCandidates,
+  getGroupRoutes,
   getMeetup,
-  getMyRoute,
   getResults,
   savePinnedLocation,
 } from '../src/api/meetups'
 import { ApiError } from '../src/api/types'
 import type { Candidate, MeetupDetails, VoteResults } from '../src/api/types'
-import type { MapPoint, MeetupMapHandle } from '../src/components/meetup/MeetupMap'
+import type {
+  MapPoint,
+  MapRoute,
+  MeetupMapHandle,
+  MemberPin,
+} from '../src/components/meetup/MeetupMap'
+import { MEMBER_PALETTE } from '../src/lib/memberColors'
 import { buildSearchUrl } from '../src/lib/nominatim'
 import MeetupDetailPage from '../src/pages/MeetupDetailPage'
 
@@ -26,7 +32,7 @@ vi.mock('../src/api/meetups', () => ({
   getMeetup: vi.fn(),
   getCandidates: vi.fn(),
   getResults: vi.fn(),
-  getMyRoute: vi.fn(),
+  getGroupRoutes: vi.fn(),
   savePinnedLocation: vi.fn(),
   recommend: vi.fn(),
   vote: vi.fn(),
@@ -46,8 +52,11 @@ vi.mock('../src/components/meetup/MeetupMap', () => ({
   default: function MapProbe(props: {
     ref?: Ref<MeetupMapHandle>
     myPin: MapPoint | null
+    myColor: string
     myPinPending: boolean
-    route: [number, number][] | null
+    members: MemberPin[]
+    onMyPinMove?: (point: MapPoint) => void
+    routes: MapRoute[] | null
     selectedVenueId: number | null
     onSelectVenue: (venueId: number) => void
   }): ReactElement {
@@ -57,7 +66,14 @@ vi.mock('../src/components/meetup/MeetupMap', () => ({
       'data-testid': 'meetup-map',
       'data-pin': props.myPin ? `${props.myPin.lat},${props.myPin.lng}` : '',
       'data-pending': String(props.myPinPending),
-      'data-route': props.route ? String(props.route.length) : '',
+      'data-my-color': props.myColor,
+      'data-draggable': String(props.onMyPinMove !== undefined),
+      'data-members': props.members
+        .map((m) => `${m.name}|${m.color}|${m.lat},${m.lng}`)
+        .join(';'),
+      'data-routes': props.routes
+        ? props.routes.map((r) => `${r.userId}|${r.color}|${r.path.length}`).join(';')
+        : '',
       'data-selected': props.selectedVenueId === null ? '' : String(props.selectedVenueId),
     })
   },
@@ -72,12 +88,20 @@ const MEETUP: MeetupDetails = {
   status: 'OPEN',
   inviteCode: 'ABC123',
   participants: [
-    { userId: 1, name: 'Lan', role: 'LEADER', joinedAt: '2026-12-01T00:00:00.000Z', hasLocation: true },
-    { userId: 2, name: 'Minh', role: 'MEMBER', joinedAt: '2026-12-02T00:00:00.000Z', hasLocation: false },
+    { userId: 1, name: 'Lan', role: 'LEADER', joinedAt: '2026-12-01T00:00:00.000Z', hasLocation: true, location: { lat: 10.77, lng: 106.7 } },
+    { userId: 2, name: 'Minh', role: 'MEMBER', joinedAt: '2026-12-02T00:00:00.000Z', hasLocation: false, location: null },
   ],
   myLocation: { lat: 10.77, lng: 106.7 },
   confirmedVenue: null,
   myVoteCandidateId: null,
+}
+
+const TWO_PINNED: MeetupDetails = {
+  ...MEETUP,
+  participants: [
+    MEETUP.participants[0]!,
+    { ...MEETUP.participants[1]!, hasLocation: true, location: { lat: 10.78, lng: 106.69 } },
+  ],
 }
 
 const CANDIDATES: Candidate[] = [
@@ -237,28 +261,84 @@ describe('MeetupDetailPage layout', () => {
     expect(scrollIntoView).toHaveBeenCalled()
   })
 
-  it('draws the route on the big map and keeps the summary in the panel', async () => {
-    vi.mocked(getMyRoute).mockResolvedValue({
-      venueId: 31,
-      seconds: 1080,
-      distanceM: 7400,
-      path: [
-        [10.77, 106.7],
-        [10.772, 106.701],
-        [10.775, 106.701],
-      ],
+  it('shows routes for every pinned member in their colour, with a legend sorted by time', async () => {
+    vi.mocked(getMeetup).mockResolvedValue(TWO_PINNED)
+    vi.mocked(getGroupRoutes).mockResolvedValue([
+      { userId: 1, name: 'Lan', seconds: 1080, distanceM: 7400, path: [[10.77, 106.7], [10.772, 106.701], [10.775, 106.701]] },
+      { userId: 2, name: 'Minh', seconds: 420, distanceM: 2100, path: [[10.78, 106.69], [10.775, 106.701]] },
+    ])
+    renderPage()
+    await screen.findByRole('list', { name: 'Ranked venues' })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show routes' })[0] as HTMLElement)
+
+    const legend = await screen.findByRole('list', { name: 'Routes legend' })
+    const rows = within(legend).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Minhabout 7 min, 2.1 km',
+      'Lanabout 18 min, 7.4 km',
+    ])
+    expect(rows.map((row) => row.querySelector('[data-color]')?.getAttribute('data-color'))).toEqual([
+      MEMBER_PALETTE[1],
+      MEMBER_PALETTE[0],
+    ])
+    expect(map().dataset.routes).toBe(`1|${MEMBER_PALETTE[0]}|3;2|${MEMBER_PALETTE[1]}|2`)
+    expect(getGroupRoutes).toHaveBeenCalledWith(5, 31)
+    expect(getGroupRoutes).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(button('Hide routes'))
+    expect(map().dataset.routes).toBe('')
+    expect(screen.queryByRole('list', { name: 'Routes legend' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Show routes' })).toHaveLength(2)
+  })
+
+  it('disables Show routes while nobody has pinned a location', async () => {
+    vi.mocked(getMeetup).mockResolvedValue({
+      ...MEETUP,
+      myLocation: null,
+      participants: MEETUP.participants.map((p) => ({ ...p, hasLocation: false, location: null })),
     })
     renderPage()
     await screen.findByRole('list', { name: 'Ranked venues' })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Show my route' })[0] as HTMLElement)
 
-    expect(await screen.findByText('About 18 min, 7.4 km')).toBeTruthy()
-    expect(map().dataset.route).toBe('3')
-    expect(getMyRoute).toHaveBeenCalledTimes(1)
+    for (const toggle of screen.getAllByRole<HTMLButtonElement>('button', { name: 'Show routes' })) {
+      expect(toggle.disabled).toBe(true)
+    }
+    expect(getGroupRoutes).not.toHaveBeenCalled()
+  })
+})
 
-    fireEvent.click(button('Hide route'))
-    expect(map().dataset.route).toBe('')
-    expect(screen.queryByText('About 18 min, 7.4 km')).toBeNull()
+describe('Member pins and colours', () => {
+  it('passes every other pinned member to the map in their colour; my pin uses mine', async () => {
+    vi.mocked(getMeetup).mockResolvedValue(TWO_PINNED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Friday coffee' })
+
+    expect(map().dataset.myColor).toBe(MEMBER_PALETTE[0])
+    expect(map().dataset.pin).toBe('10.77,106.7')
+    expect(map().dataset.members).toBe(`Minh|${MEMBER_PALETTE[1]}|10.78,106.69`)
+    expect(map().dataset.draggable).toBe('true')
+  })
+
+  it('does not let me drag my pin once the meetup is no longer open', async () => {
+    vi.mocked(getMeetup).mockResolvedValue({ ...TWO_PINNED, status: 'CANCELLED' })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Friday coffee' })
+
+    expect(map().dataset.draggable).toBe('false')
+    expect(map().dataset.members).toBe(`Minh|${MEMBER_PALETTE[1]}|10.78,106.69`)
+  })
+
+  it('shows a colour dot per participant and No location yet for unpinned ones', async () => {
+    renderPage()
+    const card = (await screen.findByRole('heading', { name: 'Participants (2)' })).closest('section')!
+    const rows = within(card).getAllByRole('listitem')
+    expect(rows.map((row) => row.querySelector('[data-color]')?.getAttribute('data-color'))).toEqual([
+      MEMBER_PALETTE[0],
+      MEMBER_PALETTE[1],
+    ])
+    expect(within(rows[1]!).getByText('No location yet')).toBeTruthy()
+    expect(within(rows[0]!).getByText('Location set')).toBeTruthy()
+    expect(screen.getByText("Members of this meetup can see each other's pinned locations.")).toBeTruthy()
   })
 })
 

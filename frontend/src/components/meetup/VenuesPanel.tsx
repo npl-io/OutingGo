@@ -6,22 +6,18 @@ import { ApiError } from '../../api/types';
 import type { Candidate, MeetupStatus, ResultCandidate, VoteResults } from '../../api/types';
 import { formatMinutes, messageForErrorCode } from '../../lib/meetupFormat';
 import { findLeaders } from '../../lib/voteLeaders';
-import MeetupRoute from '../MeetupRoute';
+import GroupRoutes from './GroupRoutes';
+import type { RouteToggle } from './GroupRoutes';
 import { CARD_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from './styles';
 
 const MIN_PINNED = 2;
-
-interface RouteToggle {
-  open: boolean;
-  onToggle: () => void;
-}
 
 interface Props {
   meetupId: number;
   status: MeetupStatus;
   isLeader: boolean;
-  hasLocation: boolean;
   pinnedCount: number;
+  memberColors: ReadonlyMap<number, string>;
   candidates: Candidate[];
   candidatesState: 'pending' | 'error' | 'ready';
   candidatesError: unknown;
@@ -43,8 +39,8 @@ export default function VenuesPanel({
   meetupId,
   status,
   isLeader,
-  hasLocation,
   pinnedCount,
+  memberColors,
   candidates,
   candidatesState,
   candidatesError,
@@ -301,12 +297,11 @@ export default function VenuesPanel({
                       </button>
                     ) : null}
                     <div className="w-full">
-                      <MeetupRoute
+                      <GroupRoutes
                         meetupId={meetupId}
                         venueId={c.venue.id}
-                        venueName={c.venue.name}
-                        hasLocation={hasLocation}
-                        showMap={false}
+                        pinnedCount={pinnedCount}
+                        memberColors={memberColors}
                         {...routeToggle(`candidate-${c.venue.id}`, c.venue.id)}
                       />
                     </div>

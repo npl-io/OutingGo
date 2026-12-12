@@ -26,6 +26,8 @@ export interface Participant {
   role: ParticipantRole;
   joinedAt: Date;
   hasLocation: boolean;
+  /** Only ever sent to participants of the same meetup. */
+  location: LatLng | null;
 }
 
 export interface LatLng {
@@ -249,8 +251,8 @@ export async function findParticipant(
 }
 
 /**
- * Leader first, then join order. Coordinates never leave this function except
- * the viewer's own: everyone else only gets the hasLocation flag.
+ * Leader first, then join order. Each entry carries the pinned location: callers
+ * must only hand this to participants of the same meetup.
  */
 export async function listParticipants(
   meetupId: number,
@@ -266,17 +268,18 @@ export async function listParticipants(
   );
 
   let myLocation: LatLng | null = null;
-  const participants = result.rows.map((row) => {
-    const hasLocation = row.lat !== null && row.lng !== null;
-    if (hasLocation && row.user_id === viewerId) {
-      myLocation = { lat: row.lat as number, lng: row.lng as number };
+  const participants = result.rows.map((row): Participant => {
+    const location = row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null;
+    if (location !== null && row.user_id === viewerId) {
+      myLocation = location;
     }
     return {
       userId: row.user_id,
       name: row.full_name,
       role: row.role,
       joinedAt: row.joined_at,
-      hasLocation,
+      hasLocation: location !== null,
+      location,
     };
   });
   return { participants, myLocation };

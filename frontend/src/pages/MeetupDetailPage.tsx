@@ -10,7 +10,7 @@ import {
   removeParticipant,
 } from '../api/meetups';
 import { ApiError } from '../api/types';
-import type { Candidate } from '../api/types';
+import type { Candidate, MeetupParticipant } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import MeetupStatusBadge from '../components/MeetupStatusBadge';
 import MeetupMap from '../components/meetup/MeetupMap';
@@ -18,7 +18,9 @@ import type {
   CandidatePin,
   ConfirmedPin,
   MapPoint,
+  MapRoute,
   MeetupMapHandle,
+  MemberPin,
 } from '../components/meetup/MeetupMap';
 import MembersCard from '../components/meetup/MembersCard';
 import StatusPanel from '../components/meetup/StatusPanel';
@@ -26,10 +28,12 @@ import VenuesPanel from '../components/meetup/VenuesPanel';
 import YourStartCard from '../components/meetup/YourStartCard';
 import { CARD_CLASS, SECONDARY_BUTTON_CLASS } from '../components/meetup/styles';
 import { OBJECTIVE_LABELS, formatVietnamTime } from '../lib/meetupFormat';
-import { myRouteQueryOptions } from '../lib/myRouteQuery';
+import { groupRoutesQueryOptions } from '../lib/groupRoutesQuery';
+import { FALLBACK_MEMBER_COLOR, assignMemberColors } from '../lib/memberColors';
 import { countPinned } from '../lib/pinnedCount';
 
 const EMPTY_CANDIDATES: Candidate[] = [];
+const EMPTY_PARTICIPANTS: MeetupParticipant[] = [];
 
 interface OpenRoute {
   slot: string;
@@ -91,12 +95,36 @@ export default function MeetupDetailPage(): ReactElement {
     .sort((a, b) => a - b)
     .join(',')}`;
   if (openRoute && openRoute.listKey !== listKey) setOpenRoute(null);
-  const hasLocation = me?.hasLocation ?? false;
-  const routeQuery = useQuery(
-    myRouteQueryOptions(meetupId, openRoute?.venueId ?? 0, openRoute !== null && hasLocation),
+
+  const participants = meetup?.participants ?? EMPTY_PARTICIPANTS;
+  const pinnedCount = countPinned(participants);
+  const memberColors = useMemo(() => assignMemberColors(participants), [participants]);
+  const colorOf = useCallback(
+    (userId: number) => memberColors.get(userId) ?? FALLBACK_MEMBER_COLOR,
+    [memberColors],
   );
-  const routePath =
-    openRoute && hasLocation && !routeQuery.isError ? (routeQuery.data?.path ?? null) : null;
+  const memberPins = useMemo<MemberPin[]>(
+    () =>
+      participants.flatMap((p) =>
+        p.location && p.userId !== user?.id
+          ? [{ userId: p.userId, name: p.name, color: colorOf(p.userId), ...p.location }]
+          : [],
+      ),
+    [participants, user?.id, colorOf],
+  );
+
+  const routesShown = openRoute !== null && pinnedCount > 0;
+  const routesQuery = useQuery(
+    groupRoutesQueryOptions(meetupId, openRoute?.venueId ?? 0, routesShown),
+  );
+  const routesData = routesShown && !routesQuery.isError ? routesQuery.data : undefined;
+  const mapRoutes = useMemo<MapRoute[] | null>(
+    () =>
+      routesData
+        ? routesData.map((r) => ({ userId: r.userId, color: colorOf(r.userId), path: r.path }))
+        : null,
+    [routesData, colorOf],
+  );
 
   const routeToggle = useCallback(
     (slot: string, venueId: number) => {
@@ -271,12 +299,14 @@ export default function MeetupDetailPage(): ReactElement {
           ref={mapRef}
           className="h-full"
           myPin={isMember ? myPin : null}
+          myColor={colorOf(user?.id ?? 0)}
           myPinPending={draft !== null}
+          members={memberPins}
           onMyPinMove={isMember && isOpen ? moveDraft : undefined}
           candidates={candidatePins}
           selectedVenueId={selectedVenueId}
           confirmedVenue={confirmedPin}
-          route={routePath}
+          routes={mapRoutes}
           routeEndLabel={routeVenueName}
           onSelectVenue={selectFromMap}
         />
@@ -341,6 +371,7 @@ export default function MeetupDetailPage(): ReactElement {
 
         <MembersCard
           participants={meetup.participants}
+          memberColors={memberColors}
           canRemove={isLeader && isOpen}
           busy={busy}
           onRemove={handleRemove}
@@ -353,7 +384,7 @@ export default function MeetupDetailPage(): ReactElement {
               isOpen={isOpen}
               saved={meetup.myLocation}
               draft={draft}
-              pinnedCount={countPinned(meetup.participants)}
+              pinnedCount={pinnedCount}
               participantCount={meetup.participants.length}
               onPlace={placeAndFly}
               onSaved={() => setDraft(null)}
@@ -362,8 +393,8 @@ export default function MeetupDetailPage(): ReactElement {
               meetupId={meetupId}
               status={meetup.status}
               isLeader={isLeader}
-              hasLocation={me.hasLocation}
-              pinnedCount={countPinned(meetup.participants)}
+              pinnedCount={pinnedCount}
+              memberColors={memberColors}
               candidates={candidates}
               candidatesState={
                 candidatesQuery.isPending ? 'pending' : candidatesQuery.isError ? 'error' : 'ready'
@@ -384,7 +415,8 @@ export default function MeetupDetailPage(): ReactElement {
               isLeader={isLeader}
               confirmedVenue={confirmed}
               confirmedDistrict={confirmedDistrict}
-              hasLocation={me.hasLocation}
+              pinnedCount={pinnedCount}
+              memberColors={memberColors}
               routeToggle={routeToggle}
               onError={setActionError}
             />

@@ -160,7 +160,9 @@ Joins an `OPEN` meetup by invite code (max 5 participants total, enforced inside
 - **Errors**: `404 INVITE_NOT_FOUND`, `409 MEETUP_NOT_OPEN`, `409 ALREADY_MEMBER`, `409 MEETUP_FULL`, `422 VALIDATION_ERROR`, `429 TOO_MANY_REQUESTS`
 
 ### `GET /api/v1/meetups/:id`
-Returns meetup details for a participant. Exposes `myLocation` only for the caller; other participants only expose `hasLocation: boolean`.
+Returns meetup details for a participant. Each `participants[]` entry has `hasLocation: boolean` and `location: { "lat": number, "lng": number } | null` (that member's pinned start). `myLocation` is the caller's own pin.
+
+**Location visibility:** pinned locations are visible to members of the same meetup only. Non-participants get `404 MEETUP_NOT_FOUND` with no coordinates, and `GET /meetups` (list) and every other endpoint never return participant coordinates.
 
 - **200 OK**: `{ "data": { "meetup": MeetupDetails } }`
 - **Errors**: `404 MEETUP_NOT_FOUND`, `422 VALIDATION_ERROR`
@@ -231,7 +233,7 @@ Lists ranked candidates for a participant.
 - **200 OK**: `{ "data": [CandidateView], "meta": { "pinnedCount": 2, "participantCount": 3 } }`
 
 ### `GET /api/v1/meetups/:id/route`
-Computes the motorbike route on demand from the **caller's own pinned location** to a meetup venue using the in-memory OSM road graph (`routeFor`). Other members' coordinates are never exposed.
+Computes the motorbike route on demand from the **caller's own pinned location** to a meetup venue using the in-memory OSM road graph (`routeFor`). Other members' coordinates are not included in this response.
 
 - **Query Parameters**:
   - `venueId` (optional positive integer): must belong to the meetup's candidates or `confirmed_venue_id`. When omitted, defaults to the meetup's `confirmed_venue_id` (required while the meetup has no confirmed venue).
@@ -258,6 +260,22 @@ Computes the motorbike route on demand from the **caller's own pinned location**
   - `409 LOCATION_NOT_SET`: caller has not pinned a start location in this meetup
   - `422 VALIDATION_ERROR`: invalid `:id`, invalid `venueId`, or `venueId` omitted before confirmation
   - `503 GRAPH_NOT_LOADED`: routing graph unavailable
+
+### `GET /api/v1/meetups/:id/routes`
+Computes one route per participant **who has pinned a location**, from that pin to the chosen venue, using the same `routeFor` as `GET /meetups/:id/route`. Participants without a pin are omitted. Participants only (pins are only shared within the meetup).
+
+- **Query Parameters**: `venueId`, same rules as `GET /meetups/:id/route`.
+- **200 OK** (entries in participant order: leader first, then join order):
+  ```json
+  {
+    "data": [
+      { "userId": 3, "name": "Linh", "seconds": 485, "distanceM": 2640, "path": [[10.7843, 106.6844], [10.7795, 106.6955]] },
+      { "userId": 7, "name": "Minh", "seconds": 610, "distanceM": 3310, "path": [[10.7769, 106.7009], [10.7795, 106.6955]] }
+    ],
+    "meta": { "venueId": 12 }
+  }
+  ```
+- **Errors**: same as `GET /meetups/:id/route`, except there is no `409 LOCATION_NOT_SET` (an unpinned caller still gets the other members' routes). `404 ROUTE_NOT_FOUND` is returned if the venue is out of graph coverage or unreachable from any pinned member.
 
 ### `PUT /api/v1/meetups/:id/vote`
 Casts or replaces the caller's vote while `OPEN` (participant only).

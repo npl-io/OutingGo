@@ -1,10 +1,13 @@
 import type { ReactElement } from 'react';
 import type { MeetupParticipant } from '../../api/types';
+import { FALLBACK_MEMBER_COLOR } from '../../lib/memberColors';
 import { formatVietnamDate } from '../../lib/meetupFormat';
+import { ColorDot } from './GroupRoutes';
 import { CARD_CLASS, SECONDARY_BUTTON_CLASS } from './styles';
 
 interface Props {
   participants: MeetupParticipant[];
+  memberColors: ReadonlyMap<number, string>;
   canRemove: boolean;
   busy: boolean;
   onRemove: (userId: number, name: string) => void;
@@ -12,6 +15,7 @@ interface Props {
 
 export default function MembersCard({
   participants,
+  memberColors,
   canRemove,
   busy,
   onRemove,
@@ -28,6 +32,7 @@ export default function MembersCard({
             className="flex flex-wrap items-center justify-between gap-2 py-2"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <ColorDot color={memberColors.get(participant.userId) ?? FALLBACK_MEMBER_COLOR} />
               <span className="text-sm font-medium break-words text-gray-900">
                 {participant.name}
               </span>

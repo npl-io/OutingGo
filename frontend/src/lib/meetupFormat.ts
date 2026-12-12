@@ -55,9 +55,9 @@ export function formatDistance(meters: number): string {
   return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
 }
 
-/** "About 18 min, 7.4 km". */
+/** "about 18 min, 7.4 km". */
 export function formatRouteSummary(seconds: number, meters: number): string {
-  return `About ${formatMinutes(seconds)}, ${formatDistance(meters)}`;
+  return `about ${formatMinutes(seconds)}, ${formatDistance(meters)}`;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {

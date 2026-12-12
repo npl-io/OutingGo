@@ -352,4 +352,100 @@ describe('meetup route integration — GET /meetups/:id/route', () => {
       setGraphStore(loadGraphStore('data/graph.bin'));
     }
   });
+
+  describe('GET /meetups/:id/routes', () => {
+    interface GroupJson {
+      data: {
+        userId: number;
+        name: string;
+        seconds: number;
+        distanceM: number;
+        path: [number, number][];
+      }[];
+      meta: { venueId: number };
+    }
+
+    async function getRoutes(
+      meetupId: number,
+      token: string | null,
+      query = '',
+    ): Promise<TestResponse> {
+      let req = request(app).get(`${API}/${meetupId}/routes${query}`);
+      if (token !== null) {
+        req = req.set('Authorization', `Bearer ${token}`);
+      }
+      const res = await req;
+      return { status: res.status, text: res.text, body: res.body };
+    }
+
+    it('returns one route per pinned member, each matching the single-route endpoint', async () => {
+      const meetupId = await insertMeetup({
+        pinLeader: true,
+        pinMember: true,
+        candidateVenueIds: [reachableVenueId],
+      });
+
+      const res = await getRoutes(meetupId, tokenOf(1), `?venueId=${reachableVenueId}`);
+      expect(res.status).toBe(200);
+      expect(res.text).not.toContain('@');
+      const body = res.body as GroupJson;
+      expect(body.meta.venueId).toBe(reachableVenueId);
+      expect(body.data.map((r) => r.userId)).toEqual([userIdOf(0), userIdOf(1)]);
+      expect(body.data.map((r) => r.name)).toEqual(['Route User 1', 'Route User 2']);
+      expect(body.data[0]!.path[0]).toEqual([PIN_D1.lat, PIN_D1.lng]);
+      expect(body.data[1]!.path[0]).toEqual([PIN_D3.lat, PIN_D3.lng]);
+
+      const single = asRoute(
+        (await getRoute(meetupId, tokenOf(1), `?venueId=${reachableVenueId}`)).body,
+      );
+      expect(body.data[1]!.seconds).toBe(single.seconds);
+      expect(body.data[1]!.distanceM).toBe(single.distanceM);
+    });
+
+    it('omits members without a pin, even when the caller is one of them', async () => {
+      const meetupId = await insertMeetup({
+        pinLeader: true,
+        pinMember: false,
+        candidateVenueIds: [reachableVenueId],
+      });
+
+      const res = await getRoutes(meetupId, tokenOf(1), `?venueId=${reachableVenueId}`);
+      expect(res.status).toBe(200);
+      expect((res.body as GroupJson).data.map((r) => r.userId)).toEqual([userIdOf(0)]);
+    });
+
+    it('uses the same errors as the single-route endpoint', async () => {
+      const meetupId = await insertMeetup({
+        pinLeader: true,
+        candidateVenueIds: [reachableVenueId],
+      });
+
+      const anonymous = await getRoutes(meetupId, null, `?venueId=${reachableVenueId}`);
+      expect(anonymous.status).toBe(401);
+
+      const outsider = await getRoutes(meetupId, tokenOf(2), `?venueId=${reachableVenueId}`);
+      expect(outsider.status).toBe(404);
+      expect(asError(outsider.body).error.code).toBe('MEETUP_NOT_FOUND');
+
+      const foreign = await getRoutes(meetupId, tokenOf(0), `?venueId=${otherVenueId}`);
+      expect(foreign.status).toBe(404);
+      expect(asError(foreign.body).error.code).toBe('VENUE_NOT_FOUND');
+
+      const missing = await getRoutes(meetupId, tokenOf(0));
+      expect(missing.status).toBe(422);
+      expect(asError(missing.body).error.details?.map((d) => d.field)).toContain('query.venueId');
+
+      const bad = await getRoutes(meetupId, tokenOf(0), '?venueId=abc');
+      expect(bad.status).toBe(422);
+
+      const remote = await insertMeetup({
+        status: 'CONFIRMED',
+        confirmedVenueId: outOfCoverageVenueId,
+        pinLeader: true,
+      });
+      const outOfCoverage = await getRoutes(remote, tokenOf(0));
+      expect(outOfCoverage.status).toBe(404);
+      expect(asError(outOfCoverage.body).error.code).toBe('ROUTE_NOT_FOUND');
+    });
+  });
 });

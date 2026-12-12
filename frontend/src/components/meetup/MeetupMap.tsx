@@ -8,7 +8,6 @@ const TILE_ATTRIBUTION = '© OpenStreetMap contributors';
 const HCMC_CENTER: L.LatLngTuple = [10.7769, 106.7009];
 const DEFAULT_ZOOM = 12;
 const FOCUS_ZOOM = 16;
-const ROUTE_COLOR = '#2563eb';
 
 export interface MapPoint {
   lat: number;
@@ -26,6 +25,20 @@ export interface ConfirmedPin extends MapPoint {
   name: string;
 }
 
+/** Another member's pinned start (read-only). */
+export interface MemberPin extends MapPoint {
+  userId: number;
+  name: string;
+  color: string;
+}
+
+/** One member's route, drawn in that member's colour. */
+export interface MapRoute {
+  userId: number;
+  color: string;
+  path: [number, number][];
+}
+
 export interface MeetupMapHandle {
   flyTo: (point: MapPoint, zoom?: number) => void;
 }
@@ -33,15 +46,18 @@ export interface MeetupMapHandle {
 interface Props {
   ref?: Ref<MeetupMapHandle>;
   myPin: MapPoint | null;
+  myColor: string;
   /** True while the pin has been moved but not saved yet. */
   myPinPending: boolean;
+  /** Everyone else who has pinned a start. Never draggable. */
+  members: MemberPin[];
   /** When set, the pin can be dragged and a map click moves it. */
   onMyPinMove?: (point: MapPoint) => void;
   candidates: CandidatePin[];
   selectedVenueId: number | null;
   confirmedVenue: ConfirmedPin | null;
-  /** [lat, lng] pairs of the route that is shown, or null. */
-  route: [number, number][] | null;
+  /** Routes that are shown, all ending at the same venue, or null. */
+  routes: MapRoute[] | null;
   routeEndLabel: string | null;
   onSelectVenue: (venueId: number) => void;
   className?: string;
@@ -55,13 +71,15 @@ function textElement(text: string, className = ''): HTMLElement {
   return element;
 }
 
-function circleIcon(text: string, className: string, size: number): L.DivIcon {
+function circleIcon(text: string, className: string, size: number, color?: string): L.DivIcon {
+  const html = textElement(
+    text,
+    `flex items-center justify-center rounded-full border-2 border-white font-bold shadow-md ${className}`,
+  );
+  if (color) html.style.backgroundColor = color;
   return L.divIcon({
     className: '',
-    html: textElement(
-      text,
-      `flex items-center justify-center rounded-full border-2 border-white font-bold shadow-md ${className}`,
-    ),
+    html,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     tooltipAnchor: [size / 2, 0],
@@ -74,29 +92,30 @@ function candidateIcon(rank: number, selected: boolean): L.DivIcon {
     : circleIcon(String(rank), 'h-7 w-7 bg-gray-700 text-xs text-white', 28);
 }
 
-function myIcon(pending: boolean): L.DivIcon {
-  return circleIcon(
-    '',
-    pending
-      ? 'h-6 w-6 bg-amber-500 ring-4 ring-amber-200'
-      : 'h-6 w-6 bg-blue-600 ring-4 ring-blue-200',
-    24,
-  );
+function memberIcon(color: string, ringClass: string): L.DivIcon {
+  return circleIcon('', `h-6 w-6 ${ringClass}`, 24, color);
 }
 
 function tooltip(marker: L.Marker, label: string): L.Marker {
   return marker.bindTooltip(textElement(label), { direction: 'top' });
 }
 
+/** Member pins keep their name visible, so the colours can be read without hovering. */
+function nameLabel(marker: L.Marker, label: string): L.Marker {
+  return marker.bindTooltip(textElement(label), { direction: 'top', permanent: true });
+}
+
 export default function MeetupMap({
   ref,
   myPin,
+  myColor,
   myPinPending,
+  members,
   onMyPinMove,
   candidates,
   selectedVenueId,
   confirmedVenue,
-  route,
+  routes,
   routeEndLabel,
   onSelectVenue,
   className = '',
@@ -105,6 +124,7 @@ export default function MeetupMap({
   const mapRef = useRef<L.Map | null>(null);
   const venueLayerRef = useRef<L.LayerGroup | null>(null);
   const meLayerRef = useRef<L.LayerGroup | null>(null);
+  const membersLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const moveRef = useRef(onMyPinMove);
   const selectRef = useRef(onSelectVenue);
@@ -137,6 +157,7 @@ export default function MeetupMap({
     );
     routeLayerRef.current = L.layerGroup().addTo(map);
     venueLayerRef.current = L.layerGroup().addTo(map);
+    membersLayerRef.current = L.layerGroup().addTo(map);
     meLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
@@ -151,6 +172,7 @@ export default function MeetupMap({
       mapRef.current = null;
       venueLayerRef.current = null;
       meLayerRef.current = null;
+      membersLayerRef.current = null;
       routeLayerRef.current = null;
     };
   }, []);
@@ -186,6 +208,22 @@ export default function MeetupMap({
     }
   }, [candidates, selectedVenueId, confirmedVenue]);
 
+  // Other members' starts, in their colours. Read-only.
+  useEffect(() => {
+    const layer = membersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const m of members) {
+      const marker = L.marker([m.lat, m.lng], {
+        icon: memberIcon(m.color, 'ring-2 ring-white/70'),
+        zIndexOffset: 2500,
+        title: `${m.name}'s start`,
+        alt: `${m.name}'s start`,
+      });
+      nameLabel(marker, m.name).addTo(layer);
+    }
+  }, [members]);
+
   // My start pin. Draggable only while it may still be changed (meetup OPEN).
   const draggable = onMyPinMove !== undefined;
   useEffect(() => {
@@ -194,44 +232,46 @@ export default function MeetupMap({
     layer.clearLayers();
     if (!myPin) return;
     const marker = L.marker([myPin.lat, myPin.lng], {
-      icon: myIcon(myPinPending),
+      icon: memberIcon(myColor, myPinPending ? 'ring-4 ring-amber-400' : 'ring-4 ring-white/70'),
       draggable,
       zIndexOffset: 3000,
       title: 'Your start',
       alt: 'Your start',
     });
-    tooltip(marker, myPinPending ? 'Your start (not saved yet)' : 'Your start');
+    nameLabel(marker, myPinPending ? 'You (not saved yet)' : 'You');
     marker.on('dragend', () => {
       const p = marker.getLatLng();
       moveRef.current?.({ lat: p.lat, lng: p.lng });
     });
     marker.addTo(layer);
-  }, [myPin, myPinPending, draggable]);
+  }, [myPin, myColor, myPinPending, draggable]);
 
-  // Route: a white casing under a thick blue line, start and end markers, fitted into view.
+  // Routes: a white casing under a thick line in each member's colour, fitted into view together.
   useEffect(() => {
     const layer = routeLayerRef.current;
     const map = mapRef.current;
     if (!layer || !map) return;
     layer.clearLayers();
-    const start = route?.[0];
-    const end = route?.[route.length - 1];
-    if (!route || !start || !end) return;
-    L.polyline(route, { color: '#ffffff', weight: 10, opacity: 0.95, interactive: false }).addTo(
-      layer,
-    );
-    L.polyline(route, { color: ROUTE_COLOR, weight: 6, opacity: 1, interactive: false }).addTo(layer);
-    tooltip(
-      L.marker(start, { icon: circleIcon('A', 'h-6 w-6 bg-blue-700 text-xs text-white', 24) }),
-      'Route start',
-    ).addTo(layer);
-    tooltip(
-      L.marker(end, { icon: circleIcon('B', 'h-6 w-6 bg-gray-900 text-xs text-white', 24) }),
-      routeEndLabel ?? 'Venue',
-    ).addTo(layer);
-    map.fitBounds(L.latLngBounds(route), { padding: [48, 48] });
+    const drawn = (routes ?? []).filter((r) => r.path.length >= 2);
+    if (drawn.length === 0) return;
+    for (const r of drawn) {
+      L.polyline(r.path, { color: '#ffffff', weight: 10, opacity: 0.95, interactive: false }).addTo(
+        layer,
+      );
+    }
+    for (const r of drawn) {
+      L.polyline(r.path, { color: r.color, weight: 6, opacity: 1, interactive: false }).addTo(layer);
+    }
+    const end = drawn[0]?.path[drawn[0].path.length - 1];
+    if (end) {
+      tooltip(
+        L.marker(end, { icon: circleIcon('B', 'h-6 w-6 bg-gray-900 text-xs text-white', 24) }),
+        routeEndLabel ?? 'Venue',
+      ).addTo(layer);
+    }
+    map.fitBounds(L.latLngBounds(drawn.flatMap((r) => r.path)), { padding: [48, 48] });
     fittedRef.current = true;
-  }, [route, routeEndLabel]);
+  }, [routes, routeEndLabel]);
 
   // First time there is something to show, frame it once; later changes keep the user's view.
   useEffect(() => {
@@ -240,11 +280,12 @@ export default function MeetupMap({
     const points: L.LatLngTuple[] = candidates.map((c) => [c.lat, c.lng]);
     if (confirmedVenue) points.push([confirmedVenue.lat, confirmedVenue.lng]);
     if (myPin) points.push([myPin.lat, myPin.lng]);
+    for (const m of members) points.push([m.lat, m.lng]);
     if (points.length === 0) return;
     fittedRef.current = true;
     if (points.length === 1 && points[0]) map.setView(points[0], 15);
     else map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 15 });
-  }, [candidates, confirmedVenue, myPin]);
+  }, [candidates, confirmedVenue, myPin, members]);
 
   return (
     <div
