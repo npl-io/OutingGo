@@ -152,3 +152,7 @@ export type CreateMeetupInput = z.output<typeof createMeetupSchema>;
 export type UpdateMeetupInput = z.output<typeof updateMeetupSchema>;
 export type JoinMeetupInput = z.output<typeof joinMeetupSchema>;
 export type MeetupListQuery = z.output<typeof meetupListQuerySchema>;
+export const meetupRouteQuerySchema = z.object({
+  venueId: z.preprocess(emptyToUndefined, positiveIntString.optional()),
+});
+export type MeetupRouteQuery = z.output<typeof meetupRouteQuerySchema>;
