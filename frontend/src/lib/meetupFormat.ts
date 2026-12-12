@@ -49,6 +49,17 @@ export function formatMinutes(seconds: number): string {
   return `${hours} h ${minutes} min`;
 }
 
+/** "850 m" under 1 km, otherwise "7.4 km". */
+export function formatDistance(meters: number): string {
+  const rounded = Math.max(0, Math.round(meters));
+  return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
+}
+
+/** "About 18 min, 7.4 km". */
+export function formatRouteSummary(seconds: number, meters: number): string {
+  return `About ${formatMinutes(seconds)}, ${formatDistance(meters)}`;
+}
+
 const ERROR_MESSAGES: Record<string, string> = {
   OUT_OF_COVERAGE: 'This spot is too far from a mapped road. Pick a point closer to a street.',
   NOT_ENOUGH_MEMBERS: 'At least 2 members must pin a location before searching for venues.',
@@ -57,8 +68,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   FORBIDDEN: 'Only the meetup leader can do this.',
   CANDIDATE_NOT_FOUND: 'That venue is no longer in the list. Refresh and try again.',
   MEETUP_INVALID_TRANSITION: 'This meetup cannot move to that status from its current state.',
-  LOCATION_NOT_SET: 'Pin your location on the map first.',
+  LOCATION_NOT_SET: 'Pin your location first.',
   ROUTE_NOT_FOUND: 'No route could be found for this venue.',
+  VENUE_NOT_FOUND: 'That venue is no longer part of this meetup. Refresh and try again.',
   GRAPH_NOT_LOADED: 'The service is temporarily unavailable. Please try again later.',
 };
 

@@ -231,6 +231,7 @@ export default function MeetupDetailPage(): ReactElement {
             status={meetup.status}
             isLeader={isLeader}
             confirmedVenue={meetup.confirmedVenue}
+            hasLocation={me.hasLocation}
             onError={setActionError}
           />
           <MeetupLocationSection

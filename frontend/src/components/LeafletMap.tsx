@@ -21,10 +21,17 @@ export interface MapMarker {
   kind: MarkerKind;
 }
 
+export interface MapPolyline {
+  id: string;
+  points: [number, number][];
+}
+
 interface LeafletMapProps {
   center?: [number, number];
   zoom?: number;
   markers: MapMarker[];
+  /** Keep the array reference stable: a new one redraws the lines and refits the view. */
+  polylines?: MapPolyline[];
   onMapClick?: (lat: number, lng: number) => void;
   selectedMarkerId?: string | null;
   className?: string;
@@ -52,6 +59,7 @@ export default function LeafletMap({
   center = HCMC_CENTER,
   zoom = DEFAULT_ZOOM,
   markers,
+  polylines,
   onMapClick,
   selectedMarkerId = null,
   className = 'h-80',
@@ -120,6 +128,17 @@ export default function LeafletMap({
       }
     }
   }, [markers, selectedMarkerId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !polylines) return;
+    const lines = polylines.map((p) => L.polyline(p.points, { weight: 4 }).addTo(map));
+    const points = polylines.flatMap((p) => p.points);
+    if (points.length > 0) map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
+    return () => {
+      for (const line of lines) line.remove();
+    };
+  }, [polylines]);
 
   return <div ref={containerRef} className={`w-full rounded-md ${className}`} />;
 }

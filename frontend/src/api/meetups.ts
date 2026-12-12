@@ -83,6 +83,17 @@ export async function getCandidates(id: number): Promise<CandidateList> {
   return { candidates: res.data, meta: res.meta as unknown as CandidateMeta };
 }
 
+export interface RouteResult {
+  venueId: number;
+  seconds: number;
+  distanceM: number;
+  path: [number, number][];
+}
+
+export function getMyRoute(meetupId: number, venueId: number): Promise<RouteResult> {
+  return apiFetch<RouteResult>(`/meetups/${meetupId}/route?venueId=${venueId}`);
+}
+
 export function vote(id: number, candidateId: number): Promise<{ candidateId: number }> {
   return apiFetch<{ candidateId: number }>(`/meetups/${id}/vote`, {
     method: 'PUT',
