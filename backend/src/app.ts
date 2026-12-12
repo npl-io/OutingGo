@@ -6,6 +6,7 @@ import { query } from './config/db';
 import { errorHandler } from './middlewares/errorHandler';
 import { notFound } from './middlewares/notFound';
 import { requestLogger } from './middlewares/requestLogger';
+import { adminRoutes } from './routes/adminRoutes';
 import { authRoutes } from './routes/authRoutes';
 import { meetupRoutes } from './routes/meetupRoutes';
 import { venueRoutes } from './routes/venueRoutes';
@@ -53,6 +54,7 @@ app.get('/api/v1/health', async (_req, res) => {
 });
 
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1', venueRoutes);
 app.use('/api/v1', meetupRoutes);
 app.use('/api/v1', reviewRoutes);

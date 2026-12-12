@@ -78,12 +78,9 @@ export async function login(input: LoginInput): Promise<LoginResult> {
     user?.passwordHash ?? DUMMY_PASSWORD_HASH,
   );
 
-  if (!user || !passwordMatches) {
+  // A deactivated account answers like bad credentials, so its state is not revealed.
+  if (!user || !passwordMatches || !user.isActive) {
     throw new AppError('INVALID_CREDENTIALS', 401, 'Invalid email or password');
-  }
-
-  if (!user.isActive) {
-    throw new AppError('ACCOUNT_DISABLED', 403, 'Account is disabled');
   }
 
   return { token: signToken(user), user: toPublicUser(user) };

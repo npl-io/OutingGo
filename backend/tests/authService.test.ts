@@ -111,7 +111,7 @@ describe('authService.login', () => {
     }
   });
 
-  it('throws ACCOUNT_DISABLED for an inactive user', async () => {
+  it('throws INVALID_CREDENTIALS for an inactive user', async () => {
     vi.mocked(userRepository.findByEmail).mockResolvedValue({
       ...baseUser,
       passwordHash: bcrypt.hashSync('Password1', 10),
@@ -120,6 +120,6 @@ describe('authService.login', () => {
 
     await expect(
       login({ email: 'user@example.com', password: 'Password1' }),
-    ).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED', httpStatus: 403 });
+    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS', httpStatus: 401 });
   });
 });

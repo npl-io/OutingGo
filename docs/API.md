@@ -69,13 +69,14 @@ Public. Rate limited (`10` requests / 15 minutes per IP).
 
 - **Body**: `{ "email": "user@example.com", "password": "Password123" }`
 - **200 OK**: `{ "data": { "token": "<jwt>", "user": { ... } } }`
-- **Errors**: `401 INVALID_CREDENTIALS`, `403 ACCOUNT_DISABLED`, `422 VALIDATION_ERROR`, `429 TOO_MANY_REQUESTS`
+- A deactivated account gets the same `401 INVALID_CREDENTIALS` as a wrong password.
+- **Errors**: `401 INVALID_CREDENTIALS`, `422 VALIDATION_ERROR`, `429 TOO_MANY_REQUESTS`
 
 ### `GET /api/v1/auth/me`
 Requires `authenticate`.
 
 - **200 OK**: `{ "data": { "user": { ... } } }`
-- **Errors**: `401 UNAUTHENTICATED`, `401 INVALID_TOKEN`, `403 ACCOUNT_DISABLED`
+- **Errors**: `401 UNAUTHENTICATED` (also for a token of a deactivated user), `401 INVALID_TOKEN`
 ---
 
 ## Categories & Venues
@@ -336,15 +337,32 @@ Creates a review for the confirmed venue of a `COMPLETED` meetup. Only `JOINED` 
 
 ---
 
+## Admin
+
+All routes require `authenticate`; a wrong role gets `403 FORBIDDEN`. Lists take `page` (default `1`) and `limit` (`10|20|50|100`, default `20`) and return `meta: { page, limit, total }`.
+
+| Endpoint | Roles | Input | Success `data` |
+| :--- | :--- | :--- | :--- |
+| `GET /api/v1/admin/users` | `ADMIN`, `MODERATOR` | query `q` (name or email), `role`, `isActive` (`true`/`false`) | `[User]`, newest first |
+| `PATCH /api/v1/admin/users/:id/role` | `ADMIN` | body `{ "role": "USER" \| "MODERATOR" \| "ADMIN" }` | `{ user }` |
+| `PATCH /api/v1/admin/users/:id/status` | `ADMIN` | body `{ "isActive": false }` (soft deactivation) | `{ user }` |
+| `GET /api/v1/admin/audit-logs` | `ADMIN` | query `action`, `entityType` (`USER`/`MEETUP`), `actorId` | `[AuditLog]`, newest first |
+
+- `AuditLog`: `{ id, actor: { id, name } | null, action, entityType, entityId, metadata, createdAt }`; `entityId` is a string.
+- Actions: `USER_ROLE_CHANGED`, `USER_STATUS_CHANGED` (`metadata: { from, to }`), `MEETUP_CONFIRMED`, `MEETUP_CANCELLED`, `MEETUP_COMPLETED` (`metadata: { venueId? }`). A request that changes nothing writes no log.
+- **Errors**: `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND`, `409 CANNOT_MODIFY_SELF`, `409 LAST_ADMIN`, `422 VALIDATION_ERROR`
+
+---
+
 ## Error Code Reference
 
 | HTTP Status | Error Code | Meaning |
 | :---: | :--- | :--- |
 | `401` | `UNAUTHENTICATED` / `INVALID_TOKEN` | Missing, malformed, or expired JWT |
 | `401` | `INVALID_CREDENTIALS` | Wrong email or password on login |
-| `403` | `ACCOUNT_DISABLED` | User account is deactivated (`is_active = FALSE`) |
 | `403` | `FORBIDDEN` | Authenticated user lacks required role (e.g. non-Leader action) |
 | `404` | `NOT_FOUND` | Unknown route |
+| `404` | `USER_NOT_FOUND` | Target user does not exist |
 | `404` | `VENUE_NOT_FOUND` | Venue does not exist, is inactive, or does not belong to meetup |
 | `404` | `MEETUP_NOT_FOUND` | Meetup does not exist or caller is not a participant |
 | `404` | `INVITE_NOT_FOUND` | Invite code does not match any meetup |
@@ -352,6 +370,8 @@ Creates a review for the confirmed venue of a `COMPLETED` meetup. Only `JOINED` 
 | `404` | `PARTICIPANT_NOT_FOUND` | Target user is not in the meetup |
 | `404` | `ROUTE_NOT_FOUND` | No drivable route found between pinned origin and venue |
 | `409` | `EMAIL_TAKEN` | Email is already registered |
+| `409` | `CANNOT_MODIFY_SELF` | Admins cannot change their own role or status |
+| `409` | `LAST_ADMIN` | The last active admin cannot be demoted or deactivated |
 | `409` | `MEETUP_NOT_OPEN` | Action requires `OPEN` meetup status |
 | `409` | `ALREADY_MEMBER` | Caller already joined the meetup |
 | `409` | `MEETUP_FULL` | Meetup already reached the 5-participant limit |

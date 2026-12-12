@@ -63,6 +63,10 @@ describe('permission matrix integration', () => {
       ['post', `${API}/meetups/1/cancel`],
       ['post', `${API}/meetups/1/complete`],
       ['post', `${API}/meetups/1/reviews`],
+      ['get', `${API}/admin/users`],
+      ['patch', `${API}/admin/users/1/role`],
+      ['patch', `${API}/admin/users/1/status`],
+      ['get', `${API}/admin/audit-logs`],
     ];
 
     it.each(protectedRoutes)('%s %s rejects anonymous with 401', async (method, path) => {

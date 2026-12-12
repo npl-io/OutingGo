@@ -4,6 +4,7 @@ import type { MeetupStatus, ParticipantRole } from './meetupRepository';
 
 export interface LockedMeetup {
   status: MeetupStatus;
+  confirmedVenueId: number | null;
 }
 
 export interface ResultCandidate {
@@ -23,8 +24,10 @@ export interface VoteResults {
 
 // Fixed SQL per mode: nothing from the request is ever interpolated.
 const LOCK_SQL = {
-  SHARE: 'SELECT status FROM meetups WHERE id = $1::bigint FOR SHARE',
-  UPDATE: 'SELECT status FROM meetups WHERE id = $1::bigint FOR UPDATE',
+  SHARE:
+    'SELECT status, confirmed_venue_id AS "confirmedVenueId" FROM meetups WHERE id = $1::bigint FOR SHARE',
+  UPDATE:
+    'SELECT status, confirmed_venue_id AS "confirmedVenueId" FROM meetups WHERE id = $1::bigint FOR UPDATE',
 } as const;
 
 /** FOR SHARE lets votes run together but blocks while a confirm holds FOR UPDATE. */

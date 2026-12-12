@@ -36,7 +36,7 @@ export async function authenticate(
   }
 
   if (!user.isActive) {
-    next(new AppError('ACCOUNT_DISABLED', 403, 'Account is disabled'));
+    next(new AppError('UNAUTHENTICATED', 401, 'Authentication required'));
     return;
   }
 
