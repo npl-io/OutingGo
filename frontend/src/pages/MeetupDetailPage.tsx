@@ -1,17 +1,45 @@
-import { useState } from 'react';
-import type { ReactElement } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getMeetup, leaveMeetup, removeParticipant } from '../api/meetups';
+import {
+  getCandidates,
+  getMeetup,
+  getResults,
+  leaveMeetup,
+  removeParticipant,
+} from '../api/meetups';
 import { ApiError } from '../api/types';
+import type { Candidate } from '../api/types';
 import { useAuth } from '../auth/useAuth';
-import MeetupLocationSection from '../components/MeetupLocationSection';
-import MeetupResultsSection from '../components/MeetupResultsSection';
 import MeetupStatusBadge from '../components/MeetupStatusBadge';
-import { OBJECTIVE_LABELS, formatVietnamDate, formatVietnamTime } from '../lib/meetupFormat';
+import MeetupMap from '../components/meetup/MeetupMap';
+import type {
+  CandidatePin,
+  ConfirmedPin,
+  MapPoint,
+  MeetupMapHandle,
+} from '../components/meetup/MeetupMap';
+import MembersCard from '../components/meetup/MembersCard';
+import StatusPanel from '../components/meetup/StatusPanel';
+import VenuesPanel from '../components/meetup/VenuesPanel';
+import YourStartCard from '../components/meetup/YourStartCard';
+import { CARD_CLASS, SECONDARY_BUTTON_CLASS } from '../components/meetup/styles';
+import { OBJECTIVE_LABELS, formatVietnamTime } from '../lib/meetupFormat';
+import { myRouteQueryOptions } from '../lib/myRouteQuery';
+import { countPinned } from '../lib/pinnedCount';
 
-const SECONDARY_BUTTON_CLASS =
-  'rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50';
+const EMPTY_CANDIDATES: Candidate[] = [];
+
+interface OpenRoute {
+  slot: string;
+  venueId: number;
+  listKey: string;
+}
+
+function Centered({ children }: { children: ReactNode }): ReactElement {
+  return <div className="mx-auto w-full max-w-5xl px-4 py-6">{children}</div>;
+}
 
 export default function MeetupDetailPage(): ReactElement {
   const { id } = useParams();
@@ -22,6 +50,11 @@ export default function MeetupDetailPage(): ReactElement {
   const { user } = useAuth();
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<MapPoint | null>(null);
+  const [selectedVenueId, setSelectedVenueId] = useState<number | null>(null);
+  const [openRoute, setOpenRoute] = useState<OpenRoute | null>(null);
+  const mapRef = useRef<MeetupMapHandle>(null);
+  const cardRefs = useRef(new Map<number, HTMLElement>());
 
   const {
     data: meetup,
@@ -35,6 +68,69 @@ export default function MeetupDetailPage(): ReactElement {
     enabled: validId,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   });
+
+  const me = meetup?.participants.find((participant) => participant.userId === user?.id);
+  const isMember = me !== undefined;
+
+  const candidatesQuery = useQuery({
+    queryKey: ['candidates', meetupId],
+    queryFn: () => getCandidates(meetupId),
+    enabled: validId && isMember,
+  });
+  const resultsQuery = useQuery({
+    queryKey: ['results', meetupId],
+    queryFn: () => getResults(meetupId),
+    enabled: validId && isMember,
+  });
+  const candidates = candidatesQuery.data?.candidates ?? EMPTY_CANDIDATES;
+
+  // One route at a time. A new candidate list or status closes it.
+  const status = meetup?.status;
+  const listKey = `${status ?? ''}|${candidates
+    .map((c) => c.venue.id)
+    .sort((a, b) => a - b)
+    .join(',')}`;
+  if (openRoute && openRoute.listKey !== listKey) setOpenRoute(null);
+  const hasLocation = me?.hasLocation ?? false;
+  const routeQuery = useQuery(
+    myRouteQueryOptions(meetupId, openRoute?.venueId ?? 0, openRoute !== null && hasLocation),
+  );
+  const routePath =
+    openRoute && hasLocation && !routeQuery.isError ? (routeQuery.data?.path ?? null) : null;
+
+  const routeToggle = useCallback(
+    (slot: string, venueId: number) => {
+      const open = openRoute?.slot === slot;
+      return {
+        open,
+        onToggle: () => {
+          setOpenRoute(open ? null : { slot, venueId, listKey });
+          if (!open) setSelectedVenueId(venueId);
+        },
+      };
+    },
+    [openRoute, listKey],
+  );
+
+  const candidatePins = useMemo<CandidatePin[]>(
+    () =>
+      candidates.map((c) => ({
+        venueId: c.venue.id,
+        rank: c.rank,
+        name: c.venue.name,
+        lat: c.venue.lat,
+        lng: c.venue.lng,
+      })),
+    [candidates],
+  );
+  const confirmed = meetup?.confirmedVenue ?? null;
+  const confirmedPin = useMemo<ConfirmedPin | null>(
+    () =>
+      confirmed
+        ? { venueId: confirmed.id, name: confirmed.name, lat: confirmed.lat, lng: confirmed.lng }
+        : null,
+    [confirmed],
+  );
 
   async function refresh(): Promise<void> {
     await Promise.all([
@@ -65,6 +161,21 @@ export default function MeetupDetailPage(): ReactElement {
     onError: onActionError,
   });
 
+  const registerCard = useCallback((venueId: number, element: HTMLElement | null) => {
+    if (element) cardRefs.current.set(venueId, element);
+    else cardRefs.current.delete(venueId);
+  }, []);
+
+  const selectFromMap = useCallback((venueId: number) => {
+    setSelectedVenueId(venueId);
+    const card = cardRefs.current.get(venueId);
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, []);
+
+  const moveDraft = useCallback((point: MapPoint) => setDraft(point), []);
+
   async function copyCode(code: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(code);
@@ -76,43 +187,58 @@ export default function MeetupDetailPage(): ReactElement {
 
   if (!validId || (isError && error instanceof ApiError && error.status === 404)) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-6 text-center">
-        <h1 className="text-xl font-bold text-gray-900">Meetup not found</h1>
-        <Link
-          to="/meetups"
-          className="mt-3 inline-block text-sm font-medium text-blue-600 hover:text-blue-700"
-        >
-          Back to meetups
-        </Link>
-      </div>
+      <Centered>
+        <div className="rounded-lg border border-gray-200 bg-white p-6 text-center">
+          <h1 className="text-xl font-bold text-gray-900">Meetup not found</h1>
+          <Link
+            to="/meetups"
+            className="mt-3 inline-block text-sm font-medium text-blue-600 hover:text-blue-700"
+          >
+            Back to meetups
+          </Link>
+        </div>
+      </Centered>
     );
   }
 
   if (isPending) {
-    return <p className="py-8 text-center text-gray-600">Loading…</p>;
+    return (
+      <Centered>
+        <p className="py-8 text-center text-gray-600">Loading…</p>
+      </Centered>
+    );
   }
 
   if (isError) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-6 text-center">
-        <p className="text-sm text-gray-700">
-          {error instanceof ApiError ? error.message : 'Something went wrong'}
-        </p>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          className={`mt-3 ${SECONDARY_BUTTON_CLASS}`}
-        >
-          Retry
-        </button>
-      </div>
+      <Centered>
+        <div className="rounded-lg border border-gray-200 bg-white p-6 text-center">
+          <p className="text-sm text-gray-700">
+            {error instanceof ApiError ? error.message : 'Something went wrong'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className={`mt-3 ${SECONDARY_BUTTON_CLASS}`}
+          >
+            Retry
+          </button>
+        </div>
+      </Centered>
     );
   }
 
-  const me = meetup.participants.find((participant) => participant.userId === user?.id);
   const isLeader = me?.role === 'LEADER';
   const isOpen = meetup.status === 'OPEN';
   const busy = leave.isPending || remove.isPending;
+  const myPin = draft ?? meetup.myLocation;
+  const routeVenueName =
+    openRoute === null
+      ? null
+      : (candidates.find((c) => c.venue.id === openRoute.venueId)?.venue.name ??
+        (confirmed?.id === openRoute.venueId ? confirmed.name : null));
+  const confirmedDistrict =
+    candidates.find((c) => c.venue.id === confirmed?.id)?.venue.district ?? null;
 
   function handleLeave(): void {
     if (window.confirm('Leave this meetup?')) {
@@ -128,120 +254,143 @@ export default function MeetupDetailPage(): ReactElement {
     }
   }
 
+  function placeAndFly(point: MapPoint): void {
+    setDraft(point);
+    mapRef.current?.flyTo(point);
+  }
+
+  function selectCandidate(candidate: Candidate): void {
+    setSelectedVenueId(candidate.venue.id);
+    mapRef.current?.flyTo({ lat: candidate.venue.lat, lng: candidate.venue.lng });
+  }
+
   return (
-    <div className="flex flex-col gap-4">
-      <Link to="/meetups" className="text-sm font-medium text-blue-600 hover:text-blue-700">
-        ← Back to meetups
-      </Link>
+    <div className="flex min-w-0 flex-col lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[420px_minmax(0,1fr)]">
+      <div className="h-[55vh] min-h-[300px] w-full lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1 lg:h-full lg:min-h-[520px]">
+        <MeetupMap
+          ref={mapRef}
+          className="h-full"
+          myPin={isMember ? myPin : null}
+          myPinPending={draft !== null}
+          onMyPinMove={isMember && isOpen ? moveDraft : undefined}
+          candidates={candidatePins}
+          selectedVenueId={selectedVenueId}
+          confirmedVenue={confirmedPin}
+          route={routePath}
+          routeEndLabel={routeVenueName}
+          onSelectVenue={selectFromMap}
+        />
+      </div>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold text-gray-900">{meetup.title}</h1>
-          <MeetupStatusBadge status={meetup.status} />
-        </div>
-        <p className="text-sm text-gray-700">When: {formatVietnamTime(meetup.meetingTime)}</p>
-        <p className="text-sm text-gray-700">Category: {meetup.category?.name ?? '—'}</p>
-        <p className="text-sm text-gray-700">Goal: {OBJECTIVE_LABELS[meetup.objective]}</p>
-        {me ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
-            <span>Invite code:</span>
-            <code className="rounded bg-gray-100 px-2 py-1 font-mono text-gray-900">
-              {meetup.inviteCode}
-            </code>
-            <button
-              type="button"
-              onClick={() => copyCode(meetup.inviteCode)}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              Copy
-            </button>
-            {copyMessage ? <span aria-live="polite">{copyMessage}</span> : null}
-          </div>
-        ) : null}
-        {me && !isLeader && isOpen ? (
-          <div>
-            <button
-              type="button"
-              onClick={handleLeave}
-              disabled={busy}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              Leave
-            </button>
-          </div>
-        ) : null}
-      </section>
-
-      {actionError ? (
-        <div
-          role="alert"
-          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+      <div className="flex min-w-0 flex-col gap-4 p-4 lg:col-start-1 lg:row-start-1 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-gray-200">
+        <Link
+          to="/meetups"
+          className="self-start rounded text-sm font-medium text-blue-600 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
-          {actionError}
-        </div>
-      ) : null}
+          ← Back to meetups
+        </Link>
 
-      <section className="rounded-lg border border-gray-200 bg-white p-6">
-        <h2 className="mb-3 text-lg font-semibold text-gray-900">
-          Participants ({meetup.participants.length})
-        </h2>
-        <ul className="flex flex-col divide-y divide-gray-100">
-          {meetup.participants.map((participant) => (
-            <li
-              key={participant.userId}
-              className="flex flex-wrap items-center justify-between gap-2 py-2"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-gray-900">{participant.name}</span>
-                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-700">
-                  {participant.role}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    participant.hasLocation
-                      ? 'bg-green-100 text-green-700'
-                      : 'bg-gray-100 text-gray-600'
-                  }`}
-                >
-                  {participant.hasLocation ? 'Location set' : 'No location yet'}
-                </span>
-                <span className="text-xs text-gray-500">
-                  Joined {formatVietnamDate(participant.joinedAt)}
-                </span>
-              </div>
-              {isLeader && isOpen && participant.role !== 'LEADER' ? (
-                <button
-                  type="button"
-                  onClick={() => handleRemove(participant.userId, participant.name)}
-                  disabled={busy}
-                  className={SECONDARY_BUTTON_CLASS}
-                >
-                  Remove
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </section>
+        <section className={CARD_CLASS}>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="min-w-0 text-2xl font-bold break-words text-gray-900">
+              {meetup.title}
+            </h1>
+            <MeetupStatusBadge status={meetup.status} />
+          </div>
+          <p className="text-sm text-gray-700">When: {formatVietnamTime(meetup.meetingTime)}</p>
+          <p className="text-sm text-gray-700">Category: {meetup.category?.name ?? '—'}</p>
+          <p className="text-sm text-gray-700">Goal: {OBJECTIVE_LABELS[meetup.objective]}</p>
+          {me ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+              <span>Invite code:</span>
+              <code className="rounded bg-gray-100 px-2 py-1 font-mono break-all text-gray-900">
+                {meetup.inviteCode}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyCode(meetup.inviteCode)}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                Copy
+              </button>
+              {copyMessage ? <span aria-live="polite">{copyMessage}</span> : null}
+            </div>
+          ) : null}
+          {me && !isLeader && isOpen ? (
+            <div>
+              <button
+                type="button"
+                onClick={handleLeave}
+                disabled={busy}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                Leave
+              </button>
+            </div>
+          ) : null}
+        </section>
 
-      {me ? (
-        <>
-          <MeetupResultsSection
-            meetupId={meetupId}
-            status={meetup.status}
-            isLeader={isLeader}
-            confirmedVenue={meetup.confirmedVenue}
-            hasLocation={me.hasLocation}
-            onError={setActionError}
-          />
-          <MeetupLocationSection
-            meetupId={meetupId}
-            isOpen={isOpen}
-            isLeader={isLeader}
-            confirmedVenueId={meetup.confirmedVenue?.id ?? null}
-          />
-        </>
-      ) : null}
+        {actionError ? (
+          <div
+            role="alert"
+            className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {actionError}
+          </div>
+        ) : null}
+
+        <MembersCard
+          participants={meetup.participants}
+          canRemove={isLeader && isOpen}
+          busy={busy}
+          onRemove={handleRemove}
+        />
+
+        {me ? (
+          <>
+            <YourStartCard
+              meetupId={meetupId}
+              isOpen={isOpen}
+              saved={meetup.myLocation}
+              draft={draft}
+              pinnedCount={countPinned(meetup.participants)}
+              participantCount={meetup.participants.length}
+              onPlace={placeAndFly}
+              onSaved={() => setDraft(null)}
+            />
+            <VenuesPanel
+              meetupId={meetupId}
+              status={meetup.status}
+              isLeader={isLeader}
+              hasLocation={me.hasLocation}
+              pinnedCount={countPinned(meetup.participants)}
+              candidates={candidates}
+              candidatesState={
+                candidatesQuery.isPending ? 'pending' : candidatesQuery.isError ? 'error' : 'ready'
+              }
+              candidatesError={candidatesQuery.error}
+              results={resultsQuery.data}
+              confirmedVenueId={confirmed?.id ?? null}
+              selectedVenueId={selectedVenueId}
+              onSelect={selectCandidate}
+              onFound={() => setSelectedVenueId(null)}
+              registerCard={registerCard}
+              routeToggle={routeToggle}
+              onError={setActionError}
+            />
+            <StatusPanel
+              meetupId={meetupId}
+              status={meetup.status}
+              isLeader={isLeader}
+              confirmedVenue={confirmed}
+              confirmedDistrict={confirmedDistrict}
+              hasLocation={me.hasLocation}
+              routeToggle={routeToggle}
+              onError={setActionError}
+            />
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

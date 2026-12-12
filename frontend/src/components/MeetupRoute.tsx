@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getMyRoute } from '../api/meetups';
+import { myRouteQueryOptions } from '../lib/myRouteQuery';
 import { ApiError } from '../api/types';
 import { formatRouteSummary, messageForErrorCode } from '../lib/meetupFormat';
 import LeafletMap from './LeafletMap';
@@ -14,6 +14,8 @@ interface Props {
   hasLocation: boolean;
   open: boolean;
   onToggle: () => void;
+  /** False when the page draws the route on its own map. */
+  showMap?: boolean;
 }
 
 export default function MeetupRoute({
@@ -23,16 +25,10 @@ export default function MeetupRoute({
   hasLocation,
   open,
   onToggle,
+  showMap = true,
 }: Props): ReactElement {
   const shown = open && hasLocation;
-  // Under the ['meetup', id] prefix so that invalidating the meetup refetches the route too.
-  const query = useQuery({
-    queryKey: ['meetup', meetupId, 'route', venueId],
-    queryFn: () => getMyRoute(meetupId, venueId),
-    enabled: shown,
-    retry: false,
-    gcTime: 0,
-  });
+  const query = useQuery(myRouteQueryOptions(meetupId, venueId, shown));
   const loading = shown && query.isFetching && !query.data;
   const route = shown && !query.isError ? query.data : undefined;
 
@@ -54,7 +50,7 @@ export default function MeetupRoute({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <button
           type="button"
-          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!hasLocation || loading}
           onClick={onToggle}
         >
@@ -72,7 +68,7 @@ export default function MeetupRoute({
           </span>
         ) : null}
       </div>
-      {map ? <LeafletMap markers={map.markers} polylines={map.polylines} className="h-64" /> : null}
+      {map && showMap ? <LeafletMap markers={map.markers} polylines={map.polylines} className="h-64" /> : null}
     </div>
   );
 }
