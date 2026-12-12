@@ -74,6 +74,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   GRAPH_NOT_LOADED: 'The service is temporarily unavailable. Please try again later.',
 };
 
+/** Shown on the meetup page when a saved start point is too far from the road graph. */
+export const OUT_OF_COVERAGE_MESSAGE =
+  'This point is too far from the mapped roads in Ho Chi Minh City, try another place';
+
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.';
 
 /** Friendly text for an API error code; unknown codes get a generic message. */

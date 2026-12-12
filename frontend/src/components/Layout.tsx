@@ -1,14 +1,17 @@
 import type { ReactElement } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useMatch } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { isStaff } from '../lib/roles';
 
 export default function Layout(): ReactElement {
   const { user, status, logout } = useAuth();
   const authenticated = status === 'authenticated' && user !== null;
+  // The meetup detail page is a full-width split view (panel + map) that fills the viewport.
+  const meetupMatch = useMatch('/meetups/:id');
+  const fullBleed = /^\d+$/.test(meetupMatch?.params.id ?? '');
 
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50">
+    <div className={`flex min-h-screen flex-col bg-gray-50 ${fullBleed ? 'lg:h-screen' : ''}`}>
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
           <div className="flex items-center gap-4">
@@ -81,7 +84,13 @@ export default function Layout(): ReactElement {
           ) : null}
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-6">
+      <main
+        className={
+          fullBleed
+            ? 'flex w-full min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-auto'
+            : 'mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-6'
+        }
+      >
         <Outlet />
       </main>
     </div>

@@ -28,6 +28,8 @@ app.use(
         ...helmet.contentSecurityPolicy.getDefaultDirectives(),
         // Map tiles for Leaflet. Only this host is allowed, nothing else.
         'img-src': ["'self'", 'data:', 'https://tile.openstreetmap.org'],
+        // Address search on the meetup page (OpenStreetMap Nominatim geocoder).
+        'connect-src': ["'self'", 'https://nominatim.openstreetmap.org'],
       },
     },
     // OpenStreetMap tile servers reject requests that carry no Referer header.
