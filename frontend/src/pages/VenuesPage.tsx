@@ -4,15 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fetchCategories, fetchDistricts, fetchVenues } from '../api/venues'
 import { ApiError } from '../api/types'
-import {
-  DEFAULT_PAGE_SIZE,
-  DEFAULT_SORT,
-  PAGE_SIZES,
-  SORT_OPTIONS,
-  parseVenueFilters,
-  toSearchParams,
-} from '../lib/venueQuery'
-import type { VenueFilters } from '../lib/venueQuery'
+import { parseVenueUrlState, toVenueFilters, toVenueUrlParams } from '../lib/venueQuery'
+import type { VenueUrlState } from '../lib/venueQuery'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import VenueCard from '../components/VenueCard'
 import Pagination from '../components/Pagination'
@@ -24,15 +17,7 @@ const LABEL_CLASS = 'mb-1 block text-sm font-medium text-gray-700'
 
 const GRID_CLASS = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
 
-const PRICE_OPTIONS = [
-  { value: '', label: 'Any price' },
-  { value: '1', label: '₫' },
-  { value: '2', label: '₫₫' },
-  { value: '3', label: '₫₫₫' },
-  { value: '4', label: '₫₫₫₫' },
-] as const
-
-function mergeFilters(current: VenueFilters, next: Partial<VenueFilters>): VenueFilters {
+function mergeFilters(current: VenueUrlState, next: Partial<VenueUrlState>): VenueUrlState {
   const merged = { ...current, ...next }
   if (!('page' in next)) {
     merged.page = 1
@@ -52,7 +37,7 @@ function VenueCardSkeleton(): ReactElement {
 
 export default function VenuesPage(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams()
-  const filters = parseVenueFilters(searchParams)
+  const filters = toVenueFilters(parseVenueUrlState(searchParams))
 
   const [searchText, setSearchText] = useState(filters.q)
   const debouncedSearch = useDebouncedValue(searchText, 300)
@@ -79,8 +64,8 @@ export default function VenuesPage(): ReactElement {
   })
 
   const updateFilters = useCallback(
-    (next: Partial<VenueFilters>, options?: { replace?: boolean }): void => {
-      setSearchParams((prev) => toSearchParams(mergeFilters(parseVenueFilters(prev), next)), options)
+    (next: Partial<VenueUrlState>, options?: { replace?: boolean }): void => {
+      setSearchParams((prev) => toVenueUrlParams(mergeFilters(parseVenueUrlState(prev), next)), options)
     },
     [setSearchParams],
   )
@@ -101,10 +86,7 @@ export default function VenuesPage(): ReactElement {
     filters.q !== '' ||
     filters.categoryId !== null ||
     filters.district !== '' ||
-    filters.priceLevel !== null ||
-    filters.openAt !== '' ||
-    filters.sort !== DEFAULT_SORT ||
-    filters.pageSize !== DEFAULT_PAGE_SIZE
+    filters.openAt !== ''
 
   const clearFilters = (): void => {
     setSearchText('')
@@ -184,26 +166,6 @@ export default function VenuesPage(): ReactElement {
         </div>
 
         <div>
-          <label htmlFor="venue-price" className={LABEL_CLASS}>
-            Price
-          </label>
-          <select
-            id="venue-price"
-            value={filters.priceLevel?.toString() ?? ''}
-            onChange={(event) =>
-              updateFilters({ priceLevel: event.target.value === '' ? null : Number(event.target.value) })
-            }
-            className={CONTROL_CLASS}
-          >
-            {PRICE_OPTIONS.map((option) => (
-              <option key={option.value === '' ? 'any' : option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
           <label htmlFor="venue-open-at" className={LABEL_CLASS}>
             Open at
           </label>
@@ -225,42 +187,6 @@ export default function VenuesPage(): ReactElement {
               </button>
             ) : null}
           </div>
-        </div>
-
-        <div>
-          <label htmlFor="venue-sort" className={LABEL_CLASS}>
-            Sort
-          </label>
-          <select
-            id="venue-sort"
-            value={filters.sort}
-            onChange={(event) => updateFilters({ sort: event.target.value })}
-            className={CONTROL_CLASS}
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="venue-page-size" className={LABEL_CLASS}>
-            Per page
-          </label>
-          <select
-            id="venue-page-size"
-            value={String(filters.pageSize)}
-            onChange={(event) => updateFilters({ pageSize: Number(event.target.value) })}
-            className={CONTROL_CLASS}
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={String(size)}>
-                {size}
-              </option>
-            ))}
-          </select>
         </div>
 
         {hasActiveFilters ? (
