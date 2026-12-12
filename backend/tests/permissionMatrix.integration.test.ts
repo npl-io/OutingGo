@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import './helpers/setupTestEnv';
+import { pool } from '../src/config/db';
 import {
   FUTURE_MEETING_TIME,
   callApi,
@@ -9,11 +10,23 @@ import {
   teardownMatrixContext,
   type ActorRole,
   type HttpMethod,
+  type HttpResult,
   type MatrixContext,
   PIN_D1,
 } from './helpers/permissionFixtures';
 
 const API = '/api/v1';
+
+// A 409 has no default code: each row that expects one names its own.
+const ERROR_CODES: Record<number, string> = {
+  401: 'UNAUTHENTICATED',
+  403: 'FORBIDDEN',
+  404: 'MEETUP_NOT_FOUND',
+};
+
+function errorCode(body: unknown): string {
+  return (body as { error: { code: string } }).error.code;
+}
 
 describe('permission matrix integration', () => {
   let ctx: MatrixContext;
@@ -43,6 +56,7 @@ describe('permission matrix integration', () => {
       ['put', `${API}/meetups/1/me/location`],
       ['post', `${API}/meetups/1/recommend`],
       ['get', `${API}/meetups/1/candidates`],
+      ['get', `${API}/meetups/1/route`],
       ['put', `${API}/meetups/1/vote`],
       ['get', `${API}/meetups/1/results`],
       ['post', `${API}/meetups/1/confirm`],
@@ -54,7 +68,7 @@ describe('permission matrix integration', () => {
     it.each(protectedRoutes)('%s %s rejects anonymous with 401', async (method, path) => {
       const res = await callApi(method, path, ctx.tokens.anonymous);
       expect(res.status).toBe(401);
-      expect((res.body as { error: { code: string } }).error.code).toBe('UNAUTHENTICATED');
+      expect(errorCode(res.body)).toBe('UNAUTHENTICATED');
     });
   });
   describe('account-level routes (auth, venues, categories, top-level meetups)', () => {
@@ -80,20 +94,69 @@ describe('permission matrix integration', () => {
       ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'MODERATOR', 200],
       ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'ADMIN', 200],
 
-      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'anonymous', 401],
-      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'USER', 200],
-      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'MODERATOR', 200],
-      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'ADMIN', 200],
+      [
+        'GET /venues/districts',
+        'get',
+        () => `${API}/venues/districts`,
+        () => undefined,
+        'anonymous',
+        401,
+      ],
+      [
+        'GET /venues/districts',
+        'get',
+        () => `${API}/venues/districts`,
+        () => undefined,
+        'USER',
+        200,
+      ],
+      [
+        'GET /venues/districts',
+        'get',
+        () => `${API}/venues/districts`,
+        () => undefined,
+        'MODERATOR',
+        200,
+      ],
+      [
+        'GET /venues/districts',
+        'get',
+        () => `${API}/venues/districts`,
+        () => undefined,
+        'ADMIN',
+        200,
+      ],
 
       ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'anonymous', 401],
       ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'USER', 200],
       ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'MODERATOR', 200],
       ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'ADMIN', 200],
 
-      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'anonymous', 401],
+      [
+        'GET /venues/:id',
+        'get',
+        (c) => `${API}/venues/${c.venueId}`,
+        () => undefined,
+        'anonymous',
+        401,
+      ],
       ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'USER', 200],
-      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'MODERATOR', 200],
-      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'ADMIN', 200],
+      [
+        'GET /venues/:id',
+        'get',
+        (c) => `${API}/venues/${c.venueId}`,
+        () => undefined,
+        'MODERATOR',
+        200,
+      ],
+      [
+        'GET /venues/:id',
+        'get',
+        (c) => `${API}/venues/${c.venueId}`,
+        () => undefined,
+        'ADMIN',
+        200,
+      ],
 
       ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'anonymous', 401],
       ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'USER', 200],
@@ -104,7 +167,11 @@ describe('permission matrix integration', () => {
         'POST /meetups',
         'post',
         () => `${API}/meetups`,
-        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        (c) => ({
+          title: 'Matrix New',
+          meetingTime: FUTURE_MEETING_TIME,
+          categoryId: c.categoryId,
+        }),
         'anonymous',
         401,
       ],
@@ -112,7 +179,11 @@ describe('permission matrix integration', () => {
         'POST /meetups',
         'post',
         () => `${API}/meetups`,
-        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        (c) => ({
+          title: 'Matrix New',
+          meetingTime: FUTURE_MEETING_TIME,
+          categoryId: c.categoryId,
+        }),
         'USER',
         201,
       ],
@@ -120,7 +191,11 @@ describe('permission matrix integration', () => {
         'POST /meetups',
         'post',
         () => `${API}/meetups`,
-        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        (c) => ({
+          title: 'Matrix New',
+          meetingTime: FUTURE_MEETING_TIME,
+          categoryId: c.categoryId,
+        }),
         'MODERATOR',
         201,
       ],
@@ -128,7 +203,11 @@ describe('permission matrix integration', () => {
         'POST /meetups',
         'post',
         () => `${API}/meetups`,
-        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        (c) => ({
+          title: 'Matrix New',
+          meetingTime: FUTURE_MEETING_TIME,
+          categoryId: c.categoryId,
+        }),
         'ADMIN',
         201,
       ],
@@ -139,6 +218,9 @@ describe('permission matrix integration', () => {
       async (_label, method, buildPath, buildBody, role, expected) => {
         const res = await callApi(method, buildPath(ctx), ctx.tokens[role], buildBody(ctx));
         expect(res.status).toBe(expected);
+        if (expected >= 400) {
+          expect(errorCode(res.body)).toBe(ERROR_CODES[expected]);
+        }
       },
     );
 
@@ -158,6 +240,11 @@ describe('permission matrix integration', () => {
         inviteCode: fixture.inviteCode,
       });
       expect(res.status).toBe(expected);
+      if (expected >= 400) {
+        expect(errorCode(res.body)).toBe(
+          expected === 409 ? 'ALREADY_MEMBER' : ERROR_CODES[expected],
+        );
+      }
     });
   });
   describe('meetup detail, edit, membership and location routes (7 roles)', () => {
@@ -170,6 +257,7 @@ describe('permission matrix integration', () => {
       method: HttpMethod;
       path: (meetupId: number) => string;
       body?: unknown;
+      conflictCode?: string;
       expected: Record<ActorRole, number>;
     }
 
@@ -207,6 +295,7 @@ describe('permission matrix integration', () => {
         label: 'DELETE /meetups/:id/members/me',
         method: 'delete',
         path: (id) => `${API}/meetups/${id}/members/me`,
+        conflictCode: 'LEADER_CANNOT_LEAVE',
         expected: {
           anonymous: 401,
           USER: 404,
@@ -265,6 +354,11 @@ describe('permission matrix integration', () => {
       const fixture = await insertMeetupFixture(ctx, 'OPEN');
       const res = await callApi(entry.method, entry.path(fixture.id), ctx.tokens[role], entry.body);
       expect(res.status).toBe(expectedStatus);
+      if (expectedStatus >= 400) {
+        expect(errorCode(res.body)).toBe(
+          expectedStatus === 409 ? entry.conflictCode : ERROR_CODES[expectedStatus],
+        );
+      }
     });
   });
   describe('meetup workflow and review routes (7 roles)', () => {
@@ -428,7 +522,69 @@ describe('permission matrix integration', () => {
       const payload = entry.body ? entry.body(fixture.candidateId) : undefined;
       const res = await callApi(entry.method, entry.path(fixture.id), ctx.tokens[role], payload);
       expect(res.status).toBe(expectedStatus);
+      if (expectedStatus >= 400) {
+        expect(errorCode(res.body)).toBe(ERROR_CODES[expectedStatus]);
+      }
+    });
+  });
+  describe('meetup route endpoint (GET /meetups/:id/route)', () => {
+    beforeEach(async () => {
+      await resetMeetups();
+    });
+
+    async function getRoute(meetupId: number, role: ActorRole, query: string): Promise<HttpResult> {
+      return callApi('get', `${API}/meetups/${meetupId}/route${query}`, ctx.tokens[role]);
+    }
+
+    it.each<ActorRole>(['LEADER', 'MEMBER'])('pinned %s -> 200 with a route', async (role) => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const res = await getRoute(fixture.id, role, `?venueId=${ctx.venueId}`);
+      expect(res.status).toBe(200);
+      const route = (res.body as { data: { seconds: number; path: unknown[] } }).data;
+      expect(route.seconds).toBeGreaterThan(0);
+      expect(route.path.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('MEMBER without a pin -> 409 LOCATION_NOT_SET', async () => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      await pool.query(
+        'UPDATE meetup_participants SET lat = NULL, lng = NULL WHERE meetup_id = $1 AND user_id = $2',
+        [fixture.id, ctx.userIds.member],
+      );
+      const res = await getRoute(fixture.id, 'MEMBER', `?venueId=${ctx.venueId}`);
+      expect(res.status).toBe(409);
+      expect(errorCode(res.body)).toBe('LOCATION_NOT_SET');
+    });
+
+    it.each<ActorRole>(['USER', 'outsider', 'ADMIN', 'MODERATOR'])(
+      'non-participant %s -> 404 MEETUP_NOT_FOUND',
+      async (role) => {
+        const fixture = await insertMeetupFixture(ctx, 'OPEN');
+        const res = await getRoute(fixture.id, role, `?venueId=${ctx.venueId}`);
+        expect(res.status).toBe(404);
+        expect(errorCode(res.body)).toBe('MEETUP_NOT_FOUND');
+      },
+    );
+
+    it('venue that is not a candidate -> 404 VENUE_NOT_FOUND', async () => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const other = await pool.query<{ id: number }>(
+        `INSERT INTO venues
+           (name, address, district, lat, lng, category_id, price_level, opening_time, closing_time)
+         VALUES ('Matrix Other Cafe', '1 Hai Ba Trung', 'Quận 1', 10.7769, 106.7030, $1, 2, '08:00', '22:00')
+         RETURNING id`,
+        [ctx.categoryId],
+      );
+      const res = await getRoute(fixture.id, 'LEADER', `?venueId=${other.rows[0]!.id}`);
+      expect(res.status).toBe(404);
+      expect(errorCode(res.body)).toBe('VENUE_NOT_FOUND');
+    });
+
+    it('missing venueId before confirmation -> 422 VALIDATION_ERROR', async () => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const res = await getRoute(fixture.id, 'LEADER', '');
+      expect(res.status).toBe(422);
+      expect(errorCode(res.body)).toBe('VALIDATION_ERROR');
     });
   });
 });
-
