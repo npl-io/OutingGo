@@ -1,6 +1,3 @@
-$apiPath = Join-Path (Get-Location) "docs\API.md"
-$utf8 = New-Object System.Text.UTF8Encoding $false
-$part1 = @'
 # OutingGo API Reference
 
 Base URL: `/api/v1`
@@ -79,5 +76,3 @@ Requires `authenticate`.
 
 - **200 OK**: `{ "data": { "user": { ... } } }`
 - **Errors**: `401 UNAUTHENTICATED`, `401 INVALID_TOKEN`, `403 ACCOUNT_DISABLED`
-'@
-[System.IO.File]::WriteAllText($apiPath, $part1 + "`n", $utf8)
