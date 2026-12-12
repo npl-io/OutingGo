@@ -10,6 +10,7 @@ import {
   type ActorRole,
   type HttpMethod,
   type MatrixContext,
+  PIN_D1,
 } from './helpers/permissionFixtures';
 
 const API = '/api/v1';
@@ -157,6 +158,114 @@ describe('permission matrix integration', () => {
         inviteCode: fixture.inviteCode,
       });
       expect(res.status).toBe(expected);
+    });
+  });
+  describe('meetup detail, edit, membership and location routes (7 roles)', () => {
+    beforeEach(async () => {
+      await resetMeetups();
+    });
+
+    interface MeetupCase {
+      label: string;
+      method: HttpMethod;
+      path: (meetupId: number) => string;
+      body?: unknown;
+      expected: Record<ActorRole, number>;
+    }
+
+    const cases: MeetupCase[] = [
+      {
+        label: 'GET /meetups/:id',
+        method: 'get',
+        path: (id) => `${API}/meetups/${id}`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 200,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'PATCH /meetups/:id',
+        method: 'patch',
+        path: (id) => `${API}/meetups/${id}`,
+        body: { title: 'Updated by Matrix' },
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'DELETE /meetups/:id/members/me',
+        method: 'delete',
+        path: (id) => `${API}/meetups/${id}/members/me`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 409,
+          MEMBER: 204,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'DELETE /meetups/:id/members/:userId',
+        method: 'delete',
+        path: (id) => `${API}/meetups/${id}/members/${ctx.userIds.memberTarget}`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 204,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'PUT /meetups/:id/me/location',
+        method: 'put',
+        path: (id) => `${API}/meetups/${id}/me/location`,
+        body: PIN_D1,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 200,
+          outsider: 404,
+        },
+      },
+    ];
+
+    const roles: ActorRole[] = [
+      'anonymous',
+      'USER',
+      'MODERATOR',
+      'ADMIN',
+      'LEADER',
+      'MEMBER',
+      'outsider',
+    ];
+
+    const matrix = cases.flatMap((entry) =>
+      roles.map((role) => [entry.label, role, entry.expected[role], entry] as const),
+    );
+
+    it.each(matrix)('%s as %s -> %i', async (_label, role, expectedStatus, entry) => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const res = await callApi(entry.method, entry.path(fixture.id), ctx.tokens[role], entry.body);
+      expect(res.status).toBe(expectedStatus);
     });
   });
 });
