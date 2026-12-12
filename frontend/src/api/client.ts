@@ -85,7 +85,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
   return json.data as T;
 }
 
-export async function apiFetchPage<T>(path: string): Promise<{ data: T; meta: PageMeta }> {
+export async function apiFetchPage<T, M = PageMeta>(path: string): Promise<{ data: T; meta: M }> {
   const json = await requestJson<T>(path, {});
-  return { data: json.data as T, meta: json.meta as PageMeta };
+  return { data: json.data as T, meta: json.meta as M };
 }

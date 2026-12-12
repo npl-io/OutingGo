@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
+import { isStaff } from '../lib/roles';
 
 export default function Layout(): ReactElement {
   const { user, status, logout } = useAuth();
@@ -36,6 +37,18 @@ export default function Layout(): ReactElement {
                 >
                   Meetups
                 </NavLink>
+                {isStaff(user) ? (
+                  <NavLink
+                    to="/admin"
+                    className={({ isActive }) =>
+                      isActive
+                        ? 'text-sm font-semibold text-blue-600'
+                        : 'text-sm font-medium text-gray-700 hover:text-gray-900'
+                    }
+                  >
+                    Admin
+                  </NavLink>
+                ) : null}
               </nav>
             ) : null}
           </div>
