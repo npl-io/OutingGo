@@ -2,6 +2,15 @@
 
 OutingGo is a full-stack web application designed for groups of 3–5 friends in Ho Chi Minh City to pick a fair meeting venue without endless back-and-forth messaging. Each member pins a start location on an interactive map; the backend computes realistic motorbike travel times over the OpenStreetMap road network using a custom in-memory routing engine (CSR Graph, KD-Tree, Binary Min-Heap, Dijkstra), filters out venues closed at the meeting time, and ranks open venues by minimum total travel time (`MIN_TOTAL`) or smallest travel-time spread (`MIN_SPREAD`). Members vote on candidates, the Leader confirms the final venue, and participants can review completed meetups.
 
+## Features
+
+- Register/login with JWT; account roles `ADMIN`, `MODERATOR`, `USER`; meetup roles `LEADER`, `MEMBER`.
+- Venue catalogue (200 real OpenStreetMap venues): search, category / area / open-at filters, pagination.
+- Meetups for up to 5 people with an invite code; each member pins a start point (GPS, address search or map click).
+- Custom routing engine ranks open venues by minimum total or fairest travel time; members vote, the Leader confirms.
+- Colour-coded routes and travel times for every member on one map.
+- Admin dashboard: users (roles, activate/deactivate), venues (create, edit, soft delete, restore), audit log.
+
 ## Live Demo
 
 - **Public URL:** https://outinggo-backend.onrender.com
@@ -13,9 +22,19 @@ OutingGo is a full-stack web application designed for groups of 3–5 friends in
 
 | Member | GitHub | Primary Responsibilities |
 | :--- | :--- | :--- |
-| Nguyễn Phước Lộc | `npl-io` | Project lead, system architecture, routing engine, core backend/frontend, deployment |
+| Nguyễn Phước Lộc | `npl-io` | Project lead, system architecture, database, routing engine, core backend/frontend, admin dashboard, deployment |
 | Nguyễn Trọng Đức | `mvpskillsvn27032007-alt` | Meetups/route API, reviews API, integration & permission-matrix testing, API & QA documentation |
-| TTBaoIU | `TTBaoIU` | Category management, admin UI components, autocomplete data structures, seed data |
+| Trương Thái Bảo | `TTBaoIU` | Demo-meetup seed script, category validation schema, prefix-trie data structure |
+
+## Screenshots
+
+| Venues | Meetup map and routes |
+| :--- | :--- |
+| ![Venues](docs/screenshots/venues.png) | ![Meetup](docs/screenshots/meetup.png) |
+
+| Voting and results | Admin dashboard |
+| :--- | :--- |
+| ![Voting](docs/screenshots/voting.png) | ![Admin](docs/screenshots/admin.png) |
 
 ## Technology Stack
 
@@ -26,7 +45,7 @@ OutingGo is a full-stack web application designed for groups of 3–5 friends in
 
 ## Prerequisites
 
-- **Node.js** `>= 20.x` (CI runs Node 22) and `npm`
+- **Node.js** `22.x` (as in CI and the Dockerfile) and `npm`
 - **Docker** & **Docker Compose** (for local PostgreSQL 16)
 
 ## Project Structure
@@ -49,8 +68,8 @@ OutingGo/
 ├─ frontend/
 │  ├─ src/             # React pages, components, API clients, auth, hooks, libs
 │  └─ tests/           # Frontend unit tests (Vitest + jsdom)
-├─ database/           # schema.sql (11 tables, 3NF)
-├─ docs/               # PLAN.md, TASKS.md, API.md, DEPLOYMENT.md, AI_LOG.md, TEST_SCENARIOS.md
+├─ database/           # schema.sql (11 tables, 3NF), seed-data.sql, ER-diagram.png
+├─ docs/               # PLAN.md, TASKS.md, API.md, DEPLOYMENT.md, CONTRIBUTING.md, AI_LOG.md, TEST_SCENARIOS.md
 ├─ docker-compose.yml  # Local PostgreSQL 16 service
 └─ Dockerfile          # Production image serving API + built frontend
 ```
@@ -132,10 +151,18 @@ Seeded by `npm --prefix backend run seed`:
 - **Deployment Guide:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - **Manual Test Scenarios:** [`docs/TEST_SCENARIOS.md`](docs/TEST_SCENARIOS.md)
 - **Project Plan & Decisions:** [`docs/PLAN.md`](docs/PLAN.md)
+- **Contributing:** [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)
 - **AI Assistance Log:** [`docs/AI_LOG.md`](docs/AI_LOG.md)
+- **ER diagram:** [`database/ER-diagram.png`](database/ER-diagram.png)
 
 ## Known Limitations
 
 - Road coverage is scoped to inner Ho Chi Minh City (`backend/data/graph.bin`); pins farther than `500 m` from a mapped motorbike-accessible road are rejected with `422 OUT_OF_COVERAGE`.
 - Travel times are estimated from highway-class motorbike speeds rather than live traffic feeds.
 - Access tokens are issued without refresh tokens in the current release.
+- Soft-deleted venues stay in candidate lists of meetups that already contained them and can still be voted for or confirmed.
+- Search is not accent-insensitive; no notifications or live updates (reload to see changes); free hosting sleeps when idle.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).
