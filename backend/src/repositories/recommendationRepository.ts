@@ -189,3 +189,60 @@ export async function listCandidates(
     })),
   }));
 }
+export interface RouteVenueTarget {
+  id: number;
+  lat: number;
+  lng: number;
+}
+
+export async function findParticipantLocation(
+  meetupId: number,
+  userId: number,
+): Promise<PinnedLocation | null> {
+  const result = await query<{ user_id: number; lat: number; lng: number }>(
+    `SELECT user_id, lat, lng
+     FROM meetup_participants
+     WHERE meetup_id = $1::bigint AND user_id = $2::bigint
+       AND lat IS NOT NULL AND lng IS NOT NULL`,
+    [meetupId, userId],
+  );
+  const row = result.rows[0];
+  return row === undefined ? null : { userId: row.user_id, lat: row.lat, lng: row.lng };
+}
+
+/** Resolves venue coordinates only if the venue is a candidate or confirmed venue of the meetup. */
+export async function findMeetupVenueCoords(
+  meetupId: number,
+  venueId: number,
+): Promise<RouteVenueTarget | null> {
+  const result = await query<RouteVenueTarget>(
+    `SELECT v.id, v.lat, v.lng
+     FROM venues v
+     WHERE v.id = $2::bigint
+       AND (
+         EXISTS (
+           SELECT 1 FROM meetup_candidates mc
+           WHERE mc.meetup_id = $1::bigint AND mc.venue_id = v.id
+         )
+         OR EXISTS (
+           SELECT 1 FROM meetups m
+           WHERE m.id = $1::bigint AND m.confirmed_venue_id = v.id
+         )
+       )`,
+    [meetupId, venueId],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function findConfirmedVenueCoords(
+  meetupId: number,
+): Promise<RouteVenueTarget | null> {
+  const result = await query<RouteVenueTarget>(
+    `SELECT v.id, v.lat, v.lng
+     FROM meetups m
+     JOIN venues v ON v.id = m.confirmed_venue_id
+     WHERE m.id = $1::bigint`,
+    [meetupId],
+  );
+  return result.rows[0] ?? null;
+}
