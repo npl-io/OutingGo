@@ -168,7 +168,9 @@ describe('meetup route integration — GET /meetups/:id/route', () => {
       );
       userIds.push(inserted.rows[0]!.id);
 
-      const login = await request(app).post('/api/v1/auth/login').send({ email, password: PASSWORD });
+      const login = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email, password: PASSWORD });
       expect(login.status).toBe(200);
       tokens.push((login.body as { data: { token: string } }).data.token);
     }
@@ -218,6 +220,32 @@ describe('meetup route integration — GET /meetups/:id/route', () => {
     expect(route.path.length).toBeGreaterThanOrEqual(2);
     expect(route.path[0]).toEqual([PIN_D3.lat, PIN_D3.lng]);
     expect(route.path[route.path.length - 1]).toEqual([10.7795, 106.6955]);
+  });
+
+  it('reports the same member travel time as the recommendation, within 1 s of rounding', async () => {
+    const meetupId = await insertMeetup({ pinLeader: true, pinMember: true });
+    // Noon in Vietnam, so the venues are open whatever time the test runs.
+    await pool.query('UPDATE meetups SET meeting_time = $2 WHERE id = $1', [
+      meetupId,
+      '2099-06-15T12:00:00+07:00',
+    ]);
+
+    const recommended = await request(app)
+      .post(`${API}/${meetupId}/recommend`)
+      .set('Authorization', `Bearer ${tokenOf(0)}`)
+      .send({ topN: 10 });
+    expect(recommended.status).toBe(201);
+    const candidate = (
+      recommended.body as {
+        data: { venue: { id: number }; members: { userId: number; seconds: number }[] }[];
+      }
+    ).data.find((c) => c.venue.id === reachableVenueId);
+    const expected = candidate?.members.find((m) => m.userId === userIdOf(1))?.seconds;
+    expect(expected).toBeGreaterThan(0);
+
+    const res = await getRoute(meetupId, tokenOf(1), `?venueId=${reachableVenueId}`);
+    expect(res.status).toBe(200);
+    expect(Math.abs(asRoute(res.body).seconds - expected!)).toBeLessThanOrEqual(1);
   });
 
   it('defaults to the confirmed venue when venueId is omitted on a CONFIRMED meetup', async () => {
