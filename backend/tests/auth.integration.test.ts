@@ -181,13 +181,13 @@ describe('auth integration', () => {
     expect(tampered.status).toBe(401);
   });
 
-  it('blocks login for an inactive user with 403', async () => {
+  it('blocks login for an inactive user like bad credentials', async () => {
     await registerUser('dave@example.com', 'Dave');
     await pool.query('UPDATE users SET is_active = FALSE WHERE email = $1', ['dave@example.com']);
 
     const res = await post(app, LOGIN_PATH, { email: 'dave@example.com', password: PASSWORD });
-    expect(res.status).toBe(403);
-    expect((res.body as ErrorJson).error.code).toBe('ACCOUNT_DISABLED');
+    expect(res.status).toBe(401);
+    expect((res.body as ErrorJson).error.code).toBe('INVALID_CREDENTIALS');
   });
 
   it('enforces account-level roles with authorize', async () => {

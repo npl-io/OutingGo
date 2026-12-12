@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { withTransaction } from '../db/transaction';
 import { AppError } from '../errors/AppError';
+import * as auditRepository from '../repositories/auditRepository';
 import type { MeetupDetails, MeetupStatus } from '../repositories/meetupRepository';
 import * as workflow from '../repositories/meetupWorkflowRepository';
 import type { VoteResults } from '../repositories/meetupWorkflowRepository';
@@ -29,7 +30,7 @@ function invalidTransition(from: MeetupStatus, to: MeetupStatus): AppError {
 async function leaderTransition(
   meetupId: number,
   userId: number,
-  to: MeetupStatus,
+  to: 'CONFIRMED' | 'CANCELLED' | 'COMPLETED',
   forbiddenMessage: string,
   beforeUpdate?: (client: PoolClient) => Promise<number | null>,
 ): Promise<void> {
@@ -57,6 +58,14 @@ async function leaderTransition(
     if (updated === 0) {
       throw invalidTransition(locked.status, to);
     }
+    const auditVenueId = venueId ?? locked.confirmedVenueId;
+    await auditRepository.insert(client, {
+      actorId: userId,
+      action: `MEETUP_${to}`,
+      entityType: 'MEETUP',
+      entityId: meetupId,
+      metadata: auditVenueId === null ? {} : { venueId: auditVenueId },
+    });
   });
 }
 

@@ -15,7 +15,7 @@ $$ LANGUAGE plpgsql;
 
 
 -- 1. ROLES (Account-level RBAC: ADMIN, MODERATOR, USER)
-CREATE TABLE roles (
+CREATE TABLE IF NOT EXISTS roles (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(50) NOT NULL UNIQUE CHECK (name IN ('ADMIN', 'MODERATOR', 'USER')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -25,7 +25,7 @@ CREATE TABLE roles (
 );
 
 -- 2. USERS
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -41,12 +41,20 @@ CREATE TABLE users (
 );
 
 -- Add deferred self-referencing FKs on roles now that users exists
-ALTER TABLE roles
-    ADD CONSTRAINT fk_roles_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
-    ADD CONSTRAINT fk_roles_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'fk_roles_created_by' AND conrelid = 'roles'::regclass
+    ) THEN
+        ALTER TABLE roles
+            ADD CONSTRAINT fk_roles_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+            ADD CONSTRAINT fk_roles_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 -- 3. CATEGORIES
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(100) NOT NULL UNIQUE,
     slug VARCHAR(100) NOT NULL UNIQUE,
@@ -59,7 +67,7 @@ CREATE TABLE categories (
 );
 
 -- 4. VENUES
-CREATE TABLE venues (
+CREATE TABLE IF NOT EXISTS venues (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
     address TEXT NULL,
@@ -81,7 +89,7 @@ CREATE TABLE venues (
 );
 
 -- 5. MEETUPS
-CREATE TABLE meetups (
+CREATE TABLE IF NOT EXISTS meetups (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
     description TEXT NULL,
@@ -101,7 +109,7 @@ CREATE TABLE meetups (
 );
 
 -- 6. REVIEWS
-CREATE TABLE reviews (
+CREATE TABLE IF NOT EXISTS reviews (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     venue_id BIGINT NOT NULL REFERENCES venues(id) ON DELETE CASCADE,
     meetup_id BIGINT NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
@@ -117,7 +125,7 @@ CREATE TABLE reviews (
 );
 
 -- 7. NOTIFICATIONS
-CREATE TABLE notifications (
+CREATE TABLE IF NOT EXISTS notifications (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     type VARCHAR(50) NOT NULL,
@@ -132,22 +140,36 @@ CREATE TABLE notifications (
 );
 
 -- 8. AUDIT_LOGS
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     actor_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL,
     action VARCHAR(100) NOT NULL,
     entity_type VARCHAR(50) NOT NULL,
-    entity_id BIGINT NULL,
+    entity_id TEXT NULL,
     details JSONB NULL,
+    metadata JSONB NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- M6-A: upgrade audit_logs tables created by an earlier version of this file.
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}';
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'audit_logs'::regclass AND attname = 'entity_id' AND atttypid = 'bigint'::regtype
+    ) THEN
+        ALTER TABLE audit_logs ALTER COLUMN entity_id TYPE TEXT;
+    END IF;
+END $$;
 
 -- ============================================================================
 -- JUNCTION TABLES (3)
 -- ============================================================================
 
 -- 9. MEETUP_PARTICIPANTS (Users <-> Meetups + Meetup-level Role)
-CREATE TABLE meetup_participants (
+CREATE TABLE IF NOT EXISTS meetup_participants (
     meetup_id BIGINT NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role VARCHAR(20) NOT NULL DEFAULT 'MEMBER'
@@ -166,12 +188,12 @@ CREATE TABLE meetup_participants (
 );
 
 -- Partial unique index: enforce at most one LEADER per meetup
-CREATE UNIQUE INDEX uq_meetup_participants_one_leader
+CREATE UNIQUE INDEX IF NOT EXISTS uq_meetup_participants_one_leader
     ON meetup_participants (meetup_id)
     WHERE role = 'LEADER';
 
 -- 10. MEETUP_CANDIDATES (Meetups <-> Venues proposed by Routing Engine)
-CREATE TABLE meetup_candidates (
+CREATE TABLE IF NOT EXISTS meetup_candidates (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     meetup_id BIGINT NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
     venue_id BIGINT NOT NULL REFERENCES venues(id) ON DELETE CASCADE,
@@ -187,7 +209,7 @@ CREATE TABLE meetup_candidates (
 );
 
 -- 11. MEETUP_VOTES (Users <-> Meetup Candidates)
-CREATE TABLE meetup_votes (
+CREATE TABLE IF NOT EXISTS meetup_votes (
     meetup_id BIGINT NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     candidate_id BIGINT NOT NULL REFERENCES meetup_candidates(id) ON DELETE CASCADE,
@@ -204,87 +226,87 @@ CREATE TABLE meetup_votes (
 -- ============================================================================
 
 -- roles
-CREATE INDEX idx_roles_created_by ON roles(created_by);
-CREATE INDEX idx_roles_updated_by ON roles(updated_by);
+CREATE INDEX IF NOT EXISTS idx_roles_created_by ON roles(created_by);
+CREATE INDEX IF NOT EXISTS idx_roles_updated_by ON roles(updated_by);
 
 -- users
-CREATE INDEX idx_users_role_id ON users(role_id);
-CREATE INDEX idx_users_created_by ON users(created_by);
-CREATE INDEX idx_users_updated_by ON users(updated_by);
-CREATE INDEX idx_users_is_active ON users(is_active);
+CREATE INDEX IF NOT EXISTS idx_users_role_id ON users(role_id);
+CREATE INDEX IF NOT EXISTS idx_users_created_by ON users(created_by);
+CREATE INDEX IF NOT EXISTS idx_users_updated_by ON users(updated_by);
+CREATE INDEX IF NOT EXISTS idx_users_is_active ON users(is_active);
 
 -- categories
-CREATE INDEX idx_categories_created_by ON categories(created_by);
-CREATE INDEX idx_categories_updated_by ON categories(updated_by);
-CREATE INDEX idx_categories_is_active ON categories(is_active);
+CREATE INDEX IF NOT EXISTS idx_categories_created_by ON categories(created_by);
+CREATE INDEX IF NOT EXISTS idx_categories_updated_by ON categories(updated_by);
+CREATE INDEX IF NOT EXISTS idx_categories_is_active ON categories(is_active);
 
 -- venues
-CREATE INDEX idx_venues_category_id ON venues(category_id);
-CREATE INDEX idx_venues_created_by ON venues(created_by);
-CREATE INDEX idx_venues_updated_by ON venues(updated_by);
-CREATE INDEX idx_venues_district ON venues(district);
-CREATE INDEX idx_venues_price_level ON venues(price_level);
-CREATE INDEX idx_venues_is_active ON venues(is_active);
-CREATE INDEX idx_venues_osm_id ON venues(osm_id) WHERE osm_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_venues_category_id ON venues(category_id);
+CREATE INDEX IF NOT EXISTS idx_venues_created_by ON venues(created_by);
+CREATE INDEX IF NOT EXISTS idx_venues_updated_by ON venues(updated_by);
+CREATE INDEX IF NOT EXISTS idx_venues_district ON venues(district);
+CREATE INDEX IF NOT EXISTS idx_venues_price_level ON venues(price_level);
+CREATE INDEX IF NOT EXISTS idx_venues_is_active ON venues(is_active);
+CREATE INDEX IF NOT EXISTS idx_venues_osm_id ON venues(osm_id) WHERE osm_id IS NOT NULL;
 
 -- meetups
-CREATE INDEX idx_meetups_leader_id ON meetups(leader_id);
-CREATE INDEX idx_meetups_category_id ON meetups(category_id);
-CREATE INDEX idx_meetups_confirmed_venue_id ON meetups(confirmed_venue_id);
-CREATE INDEX idx_meetups_created_by ON meetups(created_by);
-CREATE INDEX idx_meetups_updated_by ON meetups(updated_by);
-CREATE INDEX idx_meetups_status_meeting_time ON meetups(status, meeting_time);
+CREATE INDEX IF NOT EXISTS idx_meetups_leader_id ON meetups(leader_id);
+CREATE INDEX IF NOT EXISTS idx_meetups_category_id ON meetups(category_id);
+CREATE INDEX IF NOT EXISTS idx_meetups_confirmed_venue_id ON meetups(confirmed_venue_id);
+CREATE INDEX IF NOT EXISTS idx_meetups_created_by ON meetups(created_by);
+CREATE INDEX IF NOT EXISTS idx_meetups_updated_by ON meetups(updated_by);
+CREATE INDEX IF NOT EXISTS idx_meetups_status_meeting_time ON meetups(status, meeting_time);
 
 -- reviews
-CREATE INDEX idx_reviews_venue_id ON reviews(venue_id);
-CREATE INDEX idx_reviews_meetup_id ON reviews(meetup_id);
-CREATE INDEX idx_reviews_user_id ON reviews(user_id);
-CREATE INDEX idx_reviews_created_by ON reviews(created_by);
-CREATE INDEX idx_reviews_updated_by ON reviews(updated_by);
+CREATE INDEX IF NOT EXISTS idx_reviews_venue_id ON reviews(venue_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_meetup_id ON reviews(meetup_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_user_id ON reviews(user_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_created_by ON reviews(created_by);
+CREATE INDEX IF NOT EXISTS idx_reviews_updated_by ON reviews(updated_by);
 
 -- notifications
-CREATE INDEX idx_notifications_user_id ON notifications(user_id);
-CREATE INDEX idx_notifications_meetup_id ON notifications(meetup_id);
-CREATE INDEX idx_notifications_created_by ON notifications(created_by);
-CREATE INDEX idx_notifications_updated_by ON notifications(updated_by);
-CREATE INDEX idx_notifications_user_unread ON notifications(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_meetup_id ON notifications(meetup_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_created_by ON notifications(created_by);
+CREATE INDEX IF NOT EXISTS idx_notifications_updated_by ON notifications(updated_by);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications(user_id, is_read);
 
 -- audit_logs
-CREATE INDEX idx_audit_logs_actor_id ON audit_logs(actor_id);
-CREATE INDEX idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
-CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
 
 -- meetup_participants
-CREATE INDEX idx_meetup_participants_user_id ON meetup_participants(user_id);
-CREATE INDEX idx_meetup_participants_created_by ON meetup_participants(created_by);
-CREATE INDEX idx_meetup_participants_updated_by ON meetup_participants(updated_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_participants_user_id ON meetup_participants(user_id);
+CREATE INDEX IF NOT EXISTS idx_meetup_participants_created_by ON meetup_participants(created_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_participants_updated_by ON meetup_participants(updated_by);
 
 -- meetup_candidates
-CREATE INDEX idx_meetup_candidates_meetup_id ON meetup_candidates(meetup_id);
-CREATE INDEX idx_meetup_candidates_venue_id ON meetup_candidates(venue_id);
-CREATE INDEX idx_meetup_candidates_created_by ON meetup_candidates(created_by);
-CREATE INDEX idx_meetup_candidates_updated_by ON meetup_candidates(updated_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_candidates_meetup_id ON meetup_candidates(meetup_id);
+CREATE INDEX IF NOT EXISTS idx_meetup_candidates_venue_id ON meetup_candidates(venue_id);
+CREATE INDEX IF NOT EXISTS idx_meetup_candidates_created_by ON meetup_candidates(created_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_candidates_updated_by ON meetup_candidates(updated_by);
 
 -- meetup_votes
-CREATE INDEX idx_meetup_votes_user_id ON meetup_votes(user_id);
-CREATE INDEX idx_meetup_votes_candidate_id ON meetup_votes(candidate_id);
-CREATE INDEX idx_meetup_votes_created_by ON meetup_votes(created_by);
-CREATE INDEX idx_meetup_votes_updated_by ON meetup_votes(updated_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_votes_user_id ON meetup_votes(user_id);
+CREATE INDEX IF NOT EXISTS idx_meetup_votes_candidate_id ON meetup_votes(candidate_id);
+CREATE INDEX IF NOT EXISTS idx_meetup_votes_created_by ON meetup_votes(created_by);
+CREATE INDEX IF NOT EXISTS idx_meetup_votes_updated_by ON meetup_votes(updated_by);
 
 -- ============================================================================
 -- UPDATED_AT TRIGGERS
 -- ============================================================================
 
-CREATE TRIGGER trg_roles_updated_at BEFORE UPDATE ON roles FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_categories_updated_at BEFORE UPDATE ON categories FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_venues_updated_at BEFORE UPDATE ON venues FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_meetups_updated_at BEFORE UPDATE ON meetups FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_reviews_updated_at BEFORE UPDATE ON reviews FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_notifications_updated_at BEFORE UPDATE ON notifications FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_meetup_participants_updated_at BEFORE UPDATE ON meetup_participants FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_meetup_candidates_updated_at BEFORE UPDATE ON meetup_candidates FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-CREATE TRIGGER trg_meetup_votes_updated_at BEFORE UPDATE ON meetup_votes FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_roles_updated_at BEFORE UPDATE ON roles FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_categories_updated_at BEFORE UPDATE ON categories FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_venues_updated_at BEFORE UPDATE ON venues FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_meetups_updated_at BEFORE UPDATE ON meetups FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_reviews_updated_at BEFORE UPDATE ON reviews FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_notifications_updated_at BEFORE UPDATE ON notifications FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_meetup_participants_updated_at BEFORE UPDATE ON meetup_participants FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_meetup_candidates_updated_at BEFORE UPDATE ON meetup_candidates FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_meetup_votes_updated_at BEFORE UPDATE ON meetup_votes FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ============================================================================
 -- T4.2: recommendation support (re-runnable)
