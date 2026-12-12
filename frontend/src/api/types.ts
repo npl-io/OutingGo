@@ -53,6 +53,8 @@ export interface MeetupParticipant {
   role: ParticipantRole;
   joinedAt: string;
   hasLocation: boolean;
+  /** Pinned start; the API shares it with members of the same meetup only. */
+  location: { lat: number; lng: number } | null;
 }
 
 export interface ConfirmedVenue {

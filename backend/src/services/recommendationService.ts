@@ -6,7 +6,13 @@ import { minuteOfDayVN, parseTimeToMinute } from '../engine/openingHours';
 import { recommend, routeFor } from '../engine/recommend';
 import { AppError } from '../errors/AppError';
 import * as recommendationRepository from '../repositories/recommendationRepository';
-import type {CandidateView,PinnedLocation,RouteVenueTarget,} from '../repositories/recommendationRepository';
+import { listParticipants } from '../repositories/meetupRepository';
+import type { LatLng } from '../repositories/meetupRepository';
+import type {
+  CandidateView,
+  PinnedLocation,
+  RouteVenueTarget,
+} from '../repositories/recommendationRepository';
 import * as venueRepository from '../repositories/venueRepository';
 import type { RecommendInput, SetLocationInput } from '../schemas/meetup.schema';
 import { loadMeetupOrThrow, requireMembership, requireOpen } from './meetupService';
@@ -142,6 +148,54 @@ export interface MeetupRoute {
   path: [number, number][];
 }
 
+export interface MemberRoute {
+  userId: number;
+  name: string;
+  seconds: number;
+  distanceM: number;
+  path: [number, number][];
+}
+
+/** A candidate/confirmed venue of the meetup; without venueId, the confirmed one. */
+async function resolveRouteTarget(
+  meetupId: number,
+  venueId: number | undefined,
+): Promise<RouteVenueTarget> {
+  if (venueId !== undefined) {
+    const target = await recommendationRepository.findMeetupVenueCoords(meetupId, venueId);
+    if (target === null) {
+      throw new AppError('VENUE_NOT_FOUND', 404, 'Venue not found in this meetup');
+    }
+    return target;
+  }
+  const target = await recommendationRepository.findConfirmedVenueCoords(meetupId);
+  if (target === null) {
+    throw new AppError('VALIDATION_ERROR', 422, 'Invalid input', [
+      { field: 'query.venueId', message: 'venueId is required until a venue is confirmed' },
+    ]);
+  }
+  return target;
+}
+
+function routeOrThrow(
+  origin: LatLng,
+  target: RouteVenueTarget,
+): { seconds: number; distanceM: number; path: [number, number][] } {
+  const route = routeFor(
+    getGraphStore(),
+    { lat: origin.lat, lng: origin.lng },
+    { lat: target.lat, lng: target.lng },
+  );
+  if (route === null) {
+    throw new AppError('ROUTE_NOT_FOUND', 404, 'No route found for this venue');
+  }
+  return {
+    seconds: Math.round(route.seconds),
+    distanceM: Math.round(route.distanceM),
+    path: route.path,
+  };
+}
+
 export async function getRoute(
   meetupId: number,
   userId: number,
@@ -155,34 +209,30 @@ export async function getRoute(
     throw new AppError('LOCATION_NOT_SET', 409, 'Pin your location before requesting a route');
   }
 
-  let target: RouteVenueTarget | null;
-  if (venueId !== undefined) {
-    target = await recommendationRepository.findMeetupVenueCoords(meetupId, venueId);
-    if (target === null) {
-      throw new AppError('VENUE_NOT_FOUND', 404, 'Venue not found in this meetup');
-    }
-  } else {
-    target = await recommendationRepository.findConfirmedVenueCoords(meetupId);
-    if (target === null) {
-      throw new AppError('VALIDATION_ERROR', 422, 'Invalid input', [
-        { field: 'query.venueId', message: 'venueId is required until a venue is confirmed' },
-      ]);
+  const target = await resolveRouteTarget(meetupId, venueId);
+  return { venueId: target.id, ...routeOrThrow(origin, target) };
+}
+
+/** One route per pinned participant, in participant order; unpinned members are omitted. */
+export async function getGroupRoutes(
+  meetupId: number,
+  userId: number,
+  venueId: number | undefined,
+): Promise<{ venueId: number; routes: MemberRoute[] }> {
+  await loadMeetupOrThrow(meetupId);
+  await requireMembership(meetupId, userId);
+
+  const target = await resolveRouteTarget(meetupId, venueId);
+  const { participants } = await listParticipants(meetupId, userId);
+  const routes: MemberRoute[] = [];
+  for (const participant of participants) {
+    if (participant.location !== null) {
+      routes.push({
+        userId: participant.userId,
+        name: participant.name,
+        ...routeOrThrow(participant.location, target),
+      });
     }
   }
-
-  const route = routeFor(
-    getGraphStore(),
-    { lat: origin.lat, lng: origin.lng },
-    { lat: target.lat, lng: target.lng },
-  );
-  if (route === null) {
-    throw new AppError('ROUTE_NOT_FOUND', 404, 'No route found for this venue');
-  }
-
-  return {
-    venueId: target.id,
-    seconds: Math.round(route.seconds),
-    distanceM: Math.round(route.distanceM),
-    path: route.path,
-  };
+  return { venueId: target.id, routes };
 }

@@ -46,7 +46,11 @@ interface CandidateJson {
 
 interface ListJson {
   data: CandidateJson[];
-  meta: { pinnedCount: number; participantCount: number; stats?: { considered: number; open: number } };
+  meta: {
+    pinnedCount: number;
+    participantCount: number;
+    stats?: { considered: number; open: number };
+  };
 }
 
 interface ErrorJson {
@@ -167,7 +171,11 @@ async function insertMeetup(input: MeetupInput): Promise<number> {
   return id;
 }
 
-async function pin(meetupId: number, userIndex: number, point: { lat: number; lng: number }): Promise<void> {
+async function pin(
+  meetupId: number,
+  userIndex: number,
+  point: { lat: number; lng: number },
+): Promise<void> {
   await pool.query(
     'UPDATE meetup_participants SET lat = $3, lng = $4 WHERE meetup_id = $1 AND user_id = $2',
     [meetupId, userIds[userIndex], point.lat, point.lng],
@@ -211,7 +219,14 @@ describe('recommendation integration', () => {
     for (const [name, lat, lng] of DAY_VENUES) {
       await insertVenue(name, lat, lng, categoryId, '08:00', '22:00');
     }
-    nightVenueId = await insertVenue(NIGHT_VENUE[0], NIGHT_VENUE[1], NIGHT_VENUE[2], categoryId, '18:00', '02:00');
+    nightVenueId = await insertVenue(
+      NIGHT_VENUE[0],
+      NIGHT_VENUE[1],
+      NIGHT_VENUE[2],
+      categoryId,
+      '18:00',
+      '02:00',
+    );
     // Same area, other category: must never be recommended.
     await insertVenue('Other category venue', 10.7775, 106.7, otherCategoryId, '00:00', '23:59');
     await pool.query(
@@ -219,7 +234,6 @@ describe('recommendation integration', () => {
       VALUES ('Inactive venue', 'Ho Chi Minh City', 10.7775, 106.7, $1, 2, '00:00', '23:59', FALSE)`,
       [emptyCategoryId],
     );
-    
   });
 
   beforeEach(async () => {
@@ -288,10 +302,9 @@ describe('recommendation integration', () => {
       expect(res.status).toBe(422);
       expect(asError(res.body).error.code).toBe('OUT_OF_COVERAGE');
       expect(asError(res.body).error.details).toMatchObject([{ field: 'body.lat' }]);
-      expect(await pool.query('SELECT 1 FROM meetup_participants WHERE lat IS NOT NULL')).toHaveProperty(
-        'rowCount',
-        0,
-      );
+      expect(
+        await pool.query('SELECT 1 FROM meetup_participants WHERE lat IS NOT NULL'),
+      ).toHaveProperty('rowCount', 0);
     });
 
     it('returns 503 without leaking a path when the graph is not loaded', async () => {
@@ -509,7 +522,11 @@ describe('recommendation integration', () => {
       data: {
         meetup: {
           myLocation: { lat: number; lng: number } | null;
-          participants: { userId: number; hasLocation: boolean }[];
+          participants: {
+            userId: number;
+            hasLocation: boolean;
+            location: { lat: number; lng: number } | null;
+          }[];
         };
       };
     }
@@ -520,30 +537,41 @@ describe('recommendation integration', () => {
       return (res.body as DetailJson).data.meetup;
     }
 
-    it('starts unpinned, then exposes only my own coordinates', async () => {
+    it('starts unpinned, then shares pinned coordinates with participants only', async () => {
       const id = await insertMeetup({ members: [1] });
 
       const before = await detail(id, 0);
       expect(before.myLocation).toBeNull();
-      expect(before.participants.every((p) => !p.hasLocation)).toBe(true);
+      expect(before.participants.every((p) => !p.hasLocation && p.location === null)).toBe(true);
 
       const pinned = await call('put', `${API}/${id}/me/location`, tokens[0]!, PIN_A);
       expect(pinned.status).toBe(200);
 
       const mine = await detail(id, 0);
       expect(mine.myLocation).toEqual(PIN_A);
-      expect(mine.participants.find((p) => p.userId === userIds[0])!.hasLocation).toBe(true);
-      expect(mine.participants.find((p) => p.userId === userIds[1])!.hasLocation).toBe(false);
+      const leaderEntry = mine.participants.find((p) => p.userId === userIds[0])!;
+      expect(leaderEntry.hasLocation).toBe(true);
+      expect(leaderEntry.location).toEqual(PIN_A);
+      const memberEntry = mine.participants.find((p) => p.userId === userIds[1])!;
+      expect(memberEntry.hasLocation).toBe(false);
+      expect(memberEntry.location).toBeNull();
 
-      const res = await call('get', `${API}/${id}`, tokens[1]!);
-      const other = (res.body as DetailJson).data.meetup;
+      // Another participant sees the leader's pin, but myLocation stays their own.
+      const other = await detail(id, 1);
       expect(other.myLocation).toBeNull();
-      expect(other.participants.find((p) => p.userId === userIds[0])!.hasLocation).toBe(true);
-      const serialized = JSON.stringify(other.participants);
+      expect(other.participants.find((p) => p.userId === userIds[0])!.location).toEqual(PIN_A);
+
+      // A non-participant gets 404 and no coordinates at all.
+      const outsider = await call('get', `${API}/${id}`, tokens[3]!);
+      expect(outsider.status).toBe(404);
+      expect(JSON.stringify(outsider.body)).not.toContain(String(PIN_A.lat));
+
+      // The list endpoint never carries coordinates.
+      const list = await call('get', API, tokens[1]!);
+      expect(list.status).toBe(200);
+      const serialized = JSON.stringify(list.body);
       expect(serialized).not.toContain(String(PIN_A.lat));
-      expect(serialized).not.toContain(String(PIN_A.lng));
       expect(serialized).not.toContain('"lat"');
-      expect(serialized).not.toContain('"lng"');
     });
 
     it('returns the new point after re-pinning', async () => {

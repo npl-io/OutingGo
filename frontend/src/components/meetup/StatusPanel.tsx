@@ -4,7 +4,8 @@ import { cancelMeetup, completeMeetup } from '../../api/meetups';
 import { ApiError } from '../../api/types';
 import type { ConfirmedVenue, MeetupStatus } from '../../api/types';
 import { messageForErrorCode } from '../../lib/meetupFormat';
-import MeetupRoute from '../MeetupRoute';
+import GroupRoutes from './GroupRoutes';
+import type { RouteToggle } from './GroupRoutes';
 import { CARD_CLASS, DANGER_BUTTON_CLASS, PRIMARY_BUTTON_CLASS } from './styles';
 
 interface Props {
@@ -13,8 +14,9 @@ interface Props {
   isLeader: boolean;
   confirmedVenue: ConfirmedVenue | null;
   confirmedDistrict: string | null;
-  hasLocation: boolean;
-  routeToggle: (slot: string, venueId: number) => { open: boolean; onToggle: () => void };
+  pinnedCount: number;
+  memberColors: ReadonlyMap<number, string>;
+  routeToggle: (slot: string, venueId: number) => RouteToggle;
   onError: (message: string | null) => void;
 }
 
@@ -29,7 +31,8 @@ export default function StatusPanel({
   isLeader,
   confirmedVenue,
   confirmedDistrict,
-  hasLocation,
+  pinnedCount,
+  memberColors,
   routeToggle,
   onError,
 }: Props): ReactElement | null {
@@ -96,12 +99,11 @@ export default function StatusPanel({
               {confirmedDistrict ? ` · ${confirmedDistrict}` : ''}
             </p>
           </div>
-          <MeetupRoute
+          <GroupRoutes
             meetupId={meetupId}
             venueId={confirmedVenue.id}
-            venueName={confirmedVenue.name}
-            hasLocation={hasLocation}
-            showMap={false}
+            pinnedCount={pinnedCount}
+            memberColors={memberColors}
             {...routeToggle('confirmed', confirmedVenue.id)}
           />
         </>

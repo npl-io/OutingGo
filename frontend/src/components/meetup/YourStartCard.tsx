@@ -141,6 +141,9 @@ export default function YourStartCard({
       <h2 id={`${searchId}-title`} className="text-lg font-semibold text-gray-900">
         Your start
       </h2>
+      <p className="text-xs text-gray-500">
+        Members of this meetup can see each other's pinned locations.
+      </p>
       <p className="text-sm text-gray-700">
         {pinnedCount} of {participantCount} members have pinned a location
       </p>

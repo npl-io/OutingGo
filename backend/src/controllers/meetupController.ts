@@ -110,9 +110,23 @@ export async function getRoute(req: Request, res: Response): Promise<void> {
   res.status(200).json({ data: route });
 }
 
+export async function getGroupRoutes(req: Request, res: Response): Promise<void> {
+  const query = res.locals.query as MeetupRouteQuery;
+  const { venueId, routes } = await recommendationService.getGroupRoutes(
+    Number(req.params.id),
+    requireUserId(req),
+    query.venueId,
+  );
+  res.status(200).json({ data: routes, meta: { venueId } });
+}
+
 export async function vote(req: Request, res: Response): Promise<void> {
   const body = req.body as VoteInput;
-  const data = await workflowService.vote(Number(req.params.id), requireUserId(req), body.candidateId);
+  const data = await workflowService.vote(
+    Number(req.params.id),
+    requireUserId(req),
+    body.candidateId,
+  );
   res.status(200).json({ data });
 }
 

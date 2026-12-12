@@ -17,6 +17,7 @@ import {
   setLocation,
   updateMeetup,
   getRoute,
+  getGroupRoutes,
 } from '../controllers/meetupController';
 import { authenticate } from '../middlewares/authenticate';
 import { createAuthRateLimiter } from '../middlewares/rateLimiters';
@@ -101,6 +102,12 @@ meetupRoutes.get(
   authenticate,
   validate({ params: meetupIdParamsSchema, query: meetupRouteQuerySchema }),
   getRoute,
+);
+meetupRoutes.get(
+  '/meetups/:id/routes',
+  authenticate,
+  validate({ params: meetupIdParamsSchema, query: meetupRouteQuerySchema }),
+  getGroupRoutes,
 );
 meetupRoutes.put(
   '/meetups/:id/vote',

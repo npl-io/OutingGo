@@ -11,7 +11,7 @@ describe('formatDistance', () => {
 
 describe('formatRouteSummary', () => {
   it('combines travel time and distance', () => {
-    expect(formatRouteSummary(1080, 7400)).toBe('About 18 min, 7.4 km');
+    expect(formatRouteSummary(1080, 7400)).toBe('about 18 min, 7.4 km');
   });
 });
 

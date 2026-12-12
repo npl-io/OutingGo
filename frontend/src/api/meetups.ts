@@ -83,15 +83,17 @@ export async function getCandidates(id: number): Promise<CandidateList> {
   return { candidates: res.data, meta: res.meta as unknown as CandidateMeta };
 }
 
-export interface RouteResult {
-  venueId: number;
+export interface MemberRoute {
+  userId: number;
+  name: string;
   seconds: number;
   distanceM: number;
   path: [number, number][];
 }
 
-export function getMyRoute(meetupId: number, venueId: number): Promise<RouteResult> {
-  return apiFetch<RouteResult>(`/meetups/${meetupId}/route?venueId=${venueId}`);
+/** One route per member who has pinned a location; unpinned members are left out. */
+export function getGroupRoutes(meetupId: number, venueId: number): Promise<MemberRoute[]> {
+  return apiFetch<MemberRoute[]>(`/meetups/${meetupId}/routes?venueId=${venueId}`);
 }
 
 export function vote(id: number, candidateId: number): Promise<{ candidateId: number }> {
