@@ -83,7 +83,7 @@ Do:
 - `registerSchema`: email (format; trim and lowercase it), password (at least 8 characters, with a letter and a digit), full name (2-100 characters), optional phone. `loginSchema`: email (trim and lowercase), password.
 - `userRepository`: `findByEmail`, `findById`, `create`. Parameterized SQL, camelCase typed results. `password_hash` is returned only by `findByEmail`.
 - `authService.register`: duplicate email -> `409 EMAIL_TAKEN`; bcrypt hash; role `USER`.
-- `authService.login`: unknown email and wrong password both -> `401 INVALID_CREDENTIALS`; inactive user -> `403 ACCOUNT_DISABLED`; success returns a JWT (payload: user id and role; expiry from env) and the user without `password_hash`.
+- `authService.login`: unknown email and wrong password both -> `401 INVALID_CREDENTIALS`; inactive user -> `401 INVALID_CREDENTIALS`; success returns a JWT (payload: user id and role; expiry from env) and the user without `password_hash`.
 - `db.ts`: add `pool.on('error', ...)` that logs the message so a dropped connection (Neon can pause) does not crash the server.
 Acceptance:
 - [ ] Unit tests (repository mocked): valid and invalid register/login input; duplicate email; wrong password; inactive user; successful login.
