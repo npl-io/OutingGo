@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import './helpers/setupTestEnv';
 import { pool } from '../src/config/db';
 import {
@@ -67,6 +67,10 @@ describe('permission matrix integration', () => {
       ['patch', `${API}/admin/users/1/role`],
       ['patch', `${API}/admin/users/1/status`],
       ['get', `${API}/admin/audit-logs`],
+      ['get', `${API}/admin/venues`],
+      ['post', `${API}/admin/venues`],
+      ['patch', `${API}/admin/venues/1`],
+      ['delete', `${API}/admin/venues/1`],
     ];
 
     it.each(protectedRoutes)('%s %s rejects anonymous with 401', async (method, path) => {
@@ -248,6 +252,84 @@ describe('permission matrix integration', () => {
         expect(errorCode(res.body)).toBe(
           expected === 409 ? 'ALREADY_MEMBER' : ERROR_CODES[expected],
         );
+      }
+    });
+  });
+  describe('admin venue routes', () => {
+    // A separate venue per test: these rows edit and soft-delete it.
+    let targetId: number;
+
+    beforeEach(async () => {
+      const inserted = await pool.query<{ id: number }>(
+        `INSERT INTO venues (name, lat, lng, category_id)
+         VALUES ('Matrix Admin Target', 10.7769, 106.7030, $1)
+         RETURNING id`,
+        [ctx.categoryId],
+      );
+      targetId = inserted.rows[0]!.id;
+    });
+
+    afterEach(async () => {
+      await pool.query("DELETE FROM venues WHERE name LIKE 'Matrix Admin %'");
+    });
+
+    const cases: {
+      label: string;
+      method: HttpMethod;
+      path: () => string;
+      body?: () => unknown;
+      success: number;
+    }[] = [
+      {
+        label: 'GET /admin/venues',
+        method: 'get',
+        path: () => `${API}/admin/venues`,
+        success: 200,
+      },
+      {
+        label: 'POST /admin/venues',
+        method: 'post',
+        path: () => `${API}/admin/venues`,
+        body: () => ({
+          name: 'Matrix Admin Created',
+          lat: 10.7769,
+          lng: 106.703,
+          categoryId: ctx.categoryId,
+          openingTime: '08:00',
+          closingTime: '22:00',
+        }),
+        success: 201,
+      },
+      {
+        label: 'PATCH /admin/venues/:id',
+        method: 'patch',
+        path: () => `${API}/admin/venues/${targetId}`,
+        body: () => ({ priceLevel: 3 }),
+        success: 200,
+      },
+      {
+        label: 'DELETE /admin/venues/:id',
+        method: 'delete',
+        path: () => `${API}/admin/venues/${targetId}`,
+        success: 200,
+      },
+    ];
+
+    const matrix = cases.flatMap((entry) => {
+      const expected: [ActorRole, number][] = [
+        ['anonymous', 401],
+        ['USER', 403],
+        ['MODERATOR', entry.success],
+        ['ADMIN', entry.success],
+      ];
+      return expected.map(([role, status]) => [entry.label, role, status, entry] as const);
+    });
+
+    it.each(matrix)('%s as %s -> %i', async (_label, role, expected, entry) => {
+      const res = await callApi(entry.method, entry.path(), ctx.tokens[role], entry.body?.());
+      expect(res.status).toBe(expected);
+      if (expected >= 400) {
+        expect(errorCode(res.body)).toBe(ERROR_CODES[expected]);
       }
     });
   });

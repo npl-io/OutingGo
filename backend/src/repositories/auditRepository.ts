@@ -7,15 +7,19 @@ export type AuditAction =
   | 'USER_STATUS_CHANGED'
   | 'MEETUP_CONFIRMED'
   | 'MEETUP_CANCELLED'
-  | 'MEETUP_COMPLETED';
+  | 'MEETUP_COMPLETED'
+  | 'VENUE_CREATED'
+  | 'VENUE_UPDATED'
+  | 'VENUE_DELETED'
+  | 'VENUE_RESTORED';
 
 export interface NewAuditLog {
   actorId: number;
   action: AuditAction;
-  entityType: 'USER' | 'MEETUP';
+  entityType: 'USER' | 'MEETUP' | 'venue';
   entityId: number;
   /** Never put passwords, hashes, tokens or emails here. */
-  metadata: Record<string, string | number | boolean>;
+  metadata: Record<string, string | number | boolean | string[]>;
 }
 
 export interface AuditLog {

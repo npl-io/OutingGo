@@ -234,3 +234,22 @@ Acceptance:
 - [ ] By hand: compare 3 member-to-venue times with Google Maps (cars, so expect the same order of magnitude, not exact minutes) and note them for the report.
 
 **M3 checkpoint:** all engine tests pass, `try:recommend` ranks real venues sensibly, and the graph loads at startup with time and memory logged.
+
+---
+
+# M6 — Administration (backend)
+
+## M6-A User management API and audit log
+Status: DONE
+Branch: `feat/admin-users-audit`
+
+## M6-B Venue management API with soft delete
+Status: DONE
+Branch: `feat/admin-venues`
+Files: `backend/src/{routes/adminRoutes,controllers/adminVenueController,services/adminVenueService,repositories/adminVenueRepository,schemas/admin.schema}.ts`, `backend/tests/adminVenues.integration.test.ts`
+Do:
+- `GET`, `POST`, `PATCH`, `DELETE /api/v1/admin/venues` for `ADMIN` and `MODERATOR`; contract in `docs/API.md`.
+- `DELETE` sets `is_active = FALSE`; `PATCH { "isActive": true }` restores. No schema change, no frontend.
+- Audit rows are written in the same transaction as the change.
+Open:
+- No routing-coverage check on create or update (the engine exposes no bounds).

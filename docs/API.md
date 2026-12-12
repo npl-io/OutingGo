@@ -346,11 +346,35 @@ All routes require `authenticate`; a wrong role gets `403 FORBIDDEN`. Lists take
 | `GET /api/v1/admin/users` | `ADMIN`, `MODERATOR` | query `q` (name or email), `role`, `isActive` (`true`/`false`) | `[User]`, newest first |
 | `PATCH /api/v1/admin/users/:id/role` | `ADMIN` | body `{ "role": "USER" \| "MODERATOR" \| "ADMIN" }` | `{ user }` |
 | `PATCH /api/v1/admin/users/:id/status` | `ADMIN` | body `{ "isActive": false }` (soft deactivation) | `{ user }` |
-| `GET /api/v1/admin/audit-logs` | `ADMIN` | query `action`, `entityType` (`USER`/`MEETUP`), `actorId` | `[AuditLog]`, newest first |
+| `GET /api/v1/admin/audit-logs` | `ADMIN` | query `action`, `entityType` (`USER`/`MEETUP`/`venue`), `actorId` | `[AuditLog]`, newest first |
+| `GET /api/v1/admin/venues` | `ADMIN`, `MODERATOR` | query `q` (name or address), `categoryId`, `district`, `isActive` (`true`/`false`, omitted = both) | `[AdminVenue]`, `id` descending |
+| `POST /api/v1/admin/venues` | `ADMIN`, `MODERATOR` | venue body (below) | `201 { venue }` |
+| `PATCH /api/v1/admin/venues/:id` | `ADMIN`, `MODERATOR` | any subset of the venue body plus `isActive`, at least one field | `{ venue }` |
+| `DELETE /api/v1/admin/venues/:id` | `ADMIN`, `MODERATOR` | none (soft delete) | `200 { venue }` |
 
 - `AuditLog`: `{ id, actor: { id, name } | null, action, entityType, entityId, metadata, createdAt }`; `entityId` is a string.
-- Actions: `USER_ROLE_CHANGED`, `USER_STATUS_CHANGED` (`metadata: { from, to }`), `MEETUP_CONFIRMED`, `MEETUP_CANCELLED`, `MEETUP_COMPLETED` (`metadata: { venueId? }`). A request that changes nothing writes no log.
-- **Errors**: `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND`, `409 CANNOT_MODIFY_SELF`, `409 LAST_ADMIN`, `422 VALIDATION_ERROR`
+- Actions: `USER_ROLE_CHANGED`, `USER_STATUS_CHANGED` (`metadata: { from, to }`), `MEETUP_CONFIRMED`, `MEETUP_CANCELLED`, `MEETUP_COMPLETED` (`metadata: { venueId? }`), `VENUE_CREATED`, `VENUE_UPDATED` (`metadata: { fields }`, changed field names only), `VENUE_DELETED`, `VENUE_RESTORED` (`entityType` is lowercase `venue`). A request that changes nothing writes no log.
+- **Errors**: `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND`, `404 VENUE_NOT_FOUND`, `409 CANNOT_MODIFY_SELF`, `409 LAST_ADMIN`, `422 VALIDATION_ERROR`
+
+### Admin venues
+
+- `AdminVenue`: the public `Venue` shape plus `isActive`, `createdAt`, `updatedAt`. `address` can be `null`.
+- Venue body:
+
+| Field | Rule | On create |
+| :--- | :--- | :--- |
+| `name` | 1..200 characters | required |
+| `lat`, `lng` | numbers, `-90..90` and `-180..180` | required |
+| `categoryId` | an active category | required |
+| `openingTime`, `closingTime` | `HH:MM`; closing may be earlier than opening | required |
+| `priceLevel` | integer `1..4` | default `2` |
+| `address`, `district`, `phone`, `description` | max `500`, `100`, `30`, `2000` characters; `null` or blank clears | optional |
+
+- `PATCH` with `isActive: true` restores a venue (`VENUE_RESTORED`); `isActive: false` is the same as `DELETE` (`VENUE_DELETED`).
+- `DELETE` never removes the row. Deleting an inactive venue returns it unchanged and writes no log.
+- A soft-deleted venue disappears from the public venue endpoints and from new recommendations. Candidates already stored on a meetup are not removed.
+- A restored venue stays hidden from public endpoints while its category is inactive.
+- Coordinates are not checked against the routing coverage area: the engine exposes no bounds, so `OUT_OF_COVERAGE` is not returned here.
 
 ---
 
@@ -363,7 +387,7 @@ All routes require `authenticate`; a wrong role gets `403 FORBIDDEN`. Lists take
 | `403` | `FORBIDDEN` | Authenticated user lacks required role (e.g. non-Leader action) |
 | `404` | `NOT_FOUND` | Unknown route |
 | `404` | `USER_NOT_FOUND` | Target user does not exist |
-| `404` | `VENUE_NOT_FOUND` | Venue does not exist, is inactive, or does not belong to meetup |
+| `404` | `VENUE_NOT_FOUND` | Venue does not exist, is inactive (public routes), or does not belong to meetup |
 | `404` | `MEETUP_NOT_FOUND` | Meetup does not exist or caller is not a participant |
 | `404` | `INVITE_NOT_FOUND` | Invite code does not match any meetup |
 | `404` | `CANDIDATE_NOT_FOUND` | Candidate does not belong to the meetup |
