@@ -54,3 +54,88 @@ OutingGo/
 ├─ docker-compose.yml  # Local PostgreSQL 16 service
 └─ Dockerfile          # Production image serving API + built frontend
 ```
+## Environment Variables
+
+Copy `.env.example` to `backend/.env` and fill in local values (never commit `.env` files):
+
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `PORT` | Yes | `3000` | Backend HTTP port |
+| `NODE_ENV` | No | `development` | `development`, `test`, or `production` |
+| `DATABASE_URL` | Yes | — | PostgreSQL connection string for dev/prod |
+| `TEST_DATABASE_URL` | Test only | — | Dedicated test DB connection string (name must end with `_test`) |
+| `JWT_SECRET` | Yes | — | Secret key for signing HS256 JWT tokens |
+| `JWT_EXPIRES_IN` | Yes | `7d` | JWT token lifetime |
+| `CORS_ORIGIN` | Yes | `http://localhost:5173` | Allowed frontend origin |
+| `GRAPH_FILE` | No | `data/graph.bin` | Path to serialized road graph relative to `backend/` |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | No | `900000` | Auth rate-limit window (ms) |
+| `AUTH_RATE_LIMIT_MAX` | No | `10` | Max register/login requests per window per IP |
+| `JOIN_RATE_LIMIT_WINDOW_MS` | No | `900000` | Meetup join rate-limit window (ms) |
+| `JOIN_RATE_LIMIT_MAX` | No | `30` | Max join attempts per window per IP |
+
+## Local Setup & Running
+
+1. **Start PostgreSQL 16 (automatically loads `database/schema.sql` into `outinggo`):**
+   ```bash
+   docker compose up -d db
+   ```
+2. **Create the dedicated test database and load the schema (required for integration tests):**
+   ```bash
+   docker exec -i outinggo-db psql -U outinggo -d postgres -c "CREATE DATABASE outinggo_test;"
+   docker exec -i outinggo-db psql -U outinggo -d outinggo_test < database/schema.sql
+   ```
+3. **Install dependencies:**
+   ```bash
+   npm --prefix backend ci
+   npm --prefix frontend ci
+   ```
+4. **Seed base roles, categories, test users, and sample data:**
+   ```bash
+   npm --prefix backend run seed
+   npm --prefix backend run seed:meetups
+   ```
+   *(Real OSM venues and the road graph binary `backend/data/graph.bin` can be rebuilt offline with `npm --prefix backend run seed:venues` and `npm --prefix backend run build:graph` when raw Overpass JSON files are present in `backend/data/`.)*
+5. **Run in development mode (two terminals):**
+   ```bash
+   npm --prefix backend run dev
+   npm --prefix frontend run dev
+   ```
+   Open `http://localhost:5173` (Vite proxies `/api` requests to `http://localhost:3000`).
+
+## Running Checks & Tests
+
+```bash
+# Backend lint, typecheck, and full unit + integration test suite
+npm --prefix backend run lint
+npm --prefix backend run typecheck
+npm --prefix backend test
+
+# Frontend lint, production build, and unit tests
+npm --prefix frontend run lint
+npm --prefix frontend run build
+npm --prefix frontend test
+```
+
+## Test Accounts
+
+Seeded by `npm --prefix backend run seed`:
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| `ADMIN` | `admin@test.com` | `Admin123!` |
+| `MODERATOR` | `moderator@test.com` | `Moderator123!` |
+| `USER` | `user1@test.com` … `user10@test.com` | `User123!` |
+
+## Documentation
+
+- **API Reference:** [`docs/API.md`](docs/API.md)
+- **Deployment Guide:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- **Manual Test Scenarios:** [`docs/TEST_SCENARIOS.md`](docs/TEST_SCENARIOS.md)
+- **Project Plan & Decisions:** [`docs/PLAN.md`](docs/PLAN.md)
+- **AI Assistance Log:** [`docs/AI_LOG.md`](docs/AI_LOG.md)
+
+## Known Limitations
+
+- Road coverage is scoped to inner Ho Chi Minh City (`backend/data/graph.bin`); pins farther than `500 m` from a mapped motorbike-accessible road are rejected with `422 OUT_OF_COVERAGE`.
+- Travel times are estimated from highway-class motorbike speeds rather than live traffic feeds.
+- Access tokens are issued without refresh tokens in the current release.
