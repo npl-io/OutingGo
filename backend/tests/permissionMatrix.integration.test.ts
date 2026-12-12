@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import './helpers/setupTestEnv';
 import {
+  FUTURE_MEETING_TIME,
   callApi,
+  insertMeetupFixture,
+  resetMeetups,
   setupMatrixContext,
   teardownMatrixContext,
+  type ActorRole,
   type HttpMethod,
   type MatrixContext,
 } from './helpers/permissionFixtures';
@@ -52,4 +56,108 @@ describe('permission matrix integration', () => {
       expect((res.body as { error: { code: string } }).error.code).toBe('UNAUTHENTICATED');
     });
   });
+  describe('account-level routes (auth, venues, categories, top-level meetups)', () => {
+    beforeEach(async () => {
+      await resetMeetups();
+    });
+
+    const accountMatrix: [
+      string,
+      HttpMethod,
+      (c: MatrixContext) => string,
+      (c: MatrixContext) => unknown,
+      ActorRole,
+      number,
+    ][] = [
+      ['GET /auth/me', 'get', () => `${API}/auth/me`, () => undefined, 'anonymous', 401],
+      ['GET /auth/me', 'get', () => `${API}/auth/me`, () => undefined, 'USER', 200],
+      ['GET /auth/me', 'get', () => `${API}/auth/me`, () => undefined, 'MODERATOR', 200],
+      ['GET /auth/me', 'get', () => `${API}/auth/me`, () => undefined, 'ADMIN', 200],
+
+      ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'anonymous', 401],
+      ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'USER', 200],
+      ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'MODERATOR', 200],
+      ['GET /categories', 'get', () => `${API}/categories`, () => undefined, 'ADMIN', 200],
+
+      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'anonymous', 401],
+      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'USER', 200],
+      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'MODERATOR', 200],
+      ['GET /venues/districts', 'get', () => `${API}/venues/districts`, () => undefined, 'ADMIN', 200],
+
+      ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'anonymous', 401],
+      ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'USER', 200],
+      ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'MODERATOR', 200],
+      ['GET /venues', 'get', () => `${API}/venues`, () => undefined, 'ADMIN', 200],
+
+      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'anonymous', 401],
+      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'USER', 200],
+      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'MODERATOR', 200],
+      ['GET /venues/:id', 'get', (c) => `${API}/venues/${c.venueId}`, () => undefined, 'ADMIN', 200],
+
+      ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'anonymous', 401],
+      ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'USER', 200],
+      ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'MODERATOR', 200],
+      ['GET /meetups', 'get', () => `${API}/meetups`, () => undefined, 'ADMIN', 200],
+
+      [
+        'POST /meetups',
+        'post',
+        () => `${API}/meetups`,
+        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        'anonymous',
+        401,
+      ],
+      [
+        'POST /meetups',
+        'post',
+        () => `${API}/meetups`,
+        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        'USER',
+        201,
+      ],
+      [
+        'POST /meetups',
+        'post',
+        () => `${API}/meetups`,
+        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        'MODERATOR',
+        201,
+      ],
+      [
+        'POST /meetups',
+        'post',
+        () => `${API}/meetups`,
+        (c) => ({ title: 'Matrix New', meetingTime: FUTURE_MEETING_TIME, categoryId: c.categoryId }),
+        'ADMIN',
+        201,
+      ],
+    ];
+
+    it.each(accountMatrix)(
+      '%s as %s -> %i',
+      async (_label, method, buildPath, buildBody, role, expected) => {
+        const res = await callApi(method, buildPath(ctx), ctx.tokens[role], buildBody(ctx));
+        expect(res.status).toBe(expected);
+      },
+    );
+
+    const joinMatrix: [ActorRole, number][] = [
+      ['anonymous', 401],
+      ['USER', 200],
+      ['MODERATOR', 200],
+      ['ADMIN', 200],
+      ['LEADER', 409],
+      ['MEMBER', 409],
+      ['outsider', 200],
+    ];
+
+    it.each(joinMatrix)('POST /meetups/join as %s -> %i', async (role, expected) => {
+      const fixture = await insertMeetupFixture(ctx, 'OPEN');
+      const res = await callApi('post', `${API}/meetups/join`, ctx.tokens[role], {
+        inviteCode: fixture.inviteCode,
+      });
+      expect(res.status).toBe(expected);
+    });
+  });
 });
+
