@@ -247,7 +247,6 @@ describe('permission matrix integration', () => {
         },
       },
     ];
-
     const roles: ActorRole[] = [
       'anonymous',
       'USER',
@@ -265,6 +264,169 @@ describe('permission matrix integration', () => {
     it.each(matrix)('%s as %s -> %i', async (_label, role, expectedStatus, entry) => {
       const fixture = await insertMeetupFixture(ctx, 'OPEN');
       const res = await callApi(entry.method, entry.path(fixture.id), ctx.tokens[role], entry.body);
+      expect(res.status).toBe(expectedStatus);
+    });
+  });
+  describe('meetup workflow and review routes (7 roles)', () => {
+    beforeEach(async () => {
+      await resetMeetups();
+    });
+
+    interface WorkflowCase {
+      label: string;
+      status: 'OPEN' | 'CONFIRMED' | 'COMPLETED';
+      method: HttpMethod;
+      path: (meetupId: number) => string;
+      body?: (candidateId: number) => unknown;
+      expected: Record<ActorRole, number>;
+    }
+
+    const cases: WorkflowCase[] = [
+      {
+        label: 'POST /meetups/:id/recommend',
+        status: 'OPEN',
+        method: 'post',
+        path: (id) => `${API}/meetups/${id}/recommend`,
+        body: () => ({ topN: 3 }),
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 201,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'GET /meetups/:id/candidates',
+        status: 'OPEN',
+        method: 'get',
+        path: (id) => `${API}/meetups/${id}/candidates`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 200,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'PUT /meetups/:id/vote',
+        status: 'OPEN',
+        method: 'put',
+        path: (id) => `${API}/meetups/${id}/vote`,
+        body: (candidateId) => ({ candidateId }),
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 200,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'GET /meetups/:id/results',
+        status: 'OPEN',
+        method: 'get',
+        path: (id) => `${API}/meetups/${id}/results`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 200,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'POST /meetups/:id/confirm',
+        status: 'OPEN',
+        method: 'post',
+        path: (id) => `${API}/meetups/${id}/confirm`,
+        body: (candidateId) => ({ candidateId }),
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'POST /meetups/:id/cancel',
+        status: 'OPEN',
+        method: 'post',
+        path: (id) => `${API}/meetups/${id}/cancel`,
+        body: () => ({}),
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'POST /meetups/:id/complete',
+        status: 'CONFIRMED',
+        method: 'post',
+        path: (id) => `${API}/meetups/${id}/complete`,
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 200,
+          MEMBER: 403,
+          outsider: 404,
+        },
+      },
+      {
+        label: 'POST /meetups/:id/reviews',
+        status: 'COMPLETED',
+        method: 'post',
+        path: (id) => `${API}/meetups/${id}/reviews`,
+        body: () => ({ rating: 5, comment: 'Great meetup venue' }),
+        expected: {
+          anonymous: 401,
+          USER: 404,
+          MODERATOR: 404,
+          ADMIN: 404,
+          LEADER: 201,
+          MEMBER: 201,
+          outsider: 404,
+        },
+      },
+    ];
+
+    const roles: ActorRole[] = [
+      'anonymous',
+      'USER',
+      'MODERATOR',
+      'ADMIN',
+      'LEADER',
+      'MEMBER',
+      'outsider',
+    ];
+
+    const matrix = cases.flatMap((entry) =>
+      roles.map((role) => [entry.label, role, entry.expected[role], entry] as const),
+    );
+
+    it.each(matrix)('%s as %s -> %i', async (_label, role, expectedStatus, entry) => {
+      const fixture = await insertMeetupFixture(ctx, entry.status);
+      const payload = entry.body ? entry.body(fixture.candidateId) : undefined;
+      const res = await callApi(entry.method, entry.path(fixture.id), ctx.tokens[role], payload);
       expect(res.status).toBe(expectedStatus);
     });
   });
