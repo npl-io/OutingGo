@@ -76,3 +76,58 @@ Requires `authenticate`.
 
 - **200 OK**: `{ "data": { "user": { ... } } }`
 - **Errors**: `401 UNAUTHENTICATED`, `401 INVALID_TOKEN`, `403 ACCOUNT_DISABLED`
+---
+
+## Categories & Venues
+
+All endpoints in this section require `authenticate`.
+
+### `GET /api/v1/categories`
+Lists active categories sorted by name.
+
+- **200 OK**: `{ "data": [{ "id": 1, "name": "Cafe", "slug": "cafe" }] }`
+
+### `GET /api/v1/venues/districts`
+Lists distinct sorted districts across active venues.
+
+- **200 OK**: `{ "data": ["Bình Thạnh", "Quận 1", "Quận 3"] }`
+
+### `GET /api/v1/venues`
+Searches, filters, sorts, and paginates active venues (in active categories).
+
+- **Query Parameters**:
+  - `q`: case-insensitive match on venue name or address (max 100 chars; `%` and `_` escaped)
+  - `categoryId`: positive integer
+  - `district`: exact district label
+  - `priceLevel`: comma-separated unique levels `1..4` (e.g. `1,2`)
+  - `openAt`: 24h `HH:MM` (supports overnight hours where `closing_time < opening_time`)
+  - `sort`: comma-separated `field:dir` (`name`, `district`, `priceLevel`, `createdAt`; `asc`/`desc`; max 3, no duplicates; default `name:asc`)
+  - `page` (default `1`), `pageSize` (`10|20|50|100`, default `20`)
+- **200 OK**: `{ "data": [Venue], "meta": { "page": 1, "pageSize": 20, "total": 156 } }`
+- **Errors**: `401 UNAUTHENTICATED`, `422 VALIDATION_ERROR`
+
+### `GET /api/v1/venues/:id`
+Returns one active venue by ID.
+
+- **200 OK**:
+  ```json
+  {
+    "data": {
+      "venue": {
+        "id": 12,
+        "name": "Highlands Coffee",
+        "address": "10 Le Loi",
+        "district": "Quận 1",
+        "lat": 10.7769,
+        "lng": 106.7009,
+        "category": { "id": 1, "name": "Cafe", "slug": "cafe" },
+        "priceLevel": 2,
+        "openingTime": "07:00",
+        "closingTime": "22:00",
+        "phone": null,
+        "description": null
+      }
+    }
+  }
+  ```
+- **Errors**: `401 UNAUTHENTICATED`, `404 VENUE_NOT_FOUND`, `422 VALIDATION_ERROR`
