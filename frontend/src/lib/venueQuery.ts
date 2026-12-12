@@ -1,16 +1,9 @@
 export const PAGE_SIZES = [10, 20, 50, 100] as const
 export const DEFAULT_PAGE_SIZE = 20
 
-export const SORT_OPTIONS = [
-  { value: 'name:asc', label: 'Name A–Z' },
-  { value: 'name:desc', label: 'Name Z–A' },
-  { value: 'district:asc,name:asc', label: 'Area, then name' },
-  { value: 'priceLevel:asc,name:asc', label: 'Price: low to high' },
-  { value: 'priceLevel:desc,name:asc', label: 'Price: high to low' },
-]
-
 export const DEFAULT_SORT = 'name:asc'
 
+/** Everything the venues API accepts. */
 export interface VenueFilters {
   q: string
   categoryId: number | null
@@ -22,15 +15,13 @@ export interface VenueFilters {
   pageSize: number
 }
 
-type PageSize = (typeof PAGE_SIZES)[number]
+/** The filters the venues page keeps in its URL. Sort, price and page size are fixed. */
+export type VenueUrlState = Pick<VenueFilters, 'q' | 'categoryId' | 'district' | 'openAt' | 'page'>
 
 const OPEN_AT_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 
-function isPageSize(value: number): value is PageSize {
-  return (PAGE_SIZES as readonly number[]).includes(value)
-}
-
-export function parseVenueFilters(params: URLSearchParams): VenueFilters {
+/** Reads the venues page state from a URL. Unknown params (including old sort, priceLevel and pageSize) are ignored. */
+export function parseVenueUrlState(params: URLSearchParams): VenueUrlState {
   const q = (params.get('q') ?? '').trim().slice(0, 100)
 
   const categoryIdRaw = Number(params.get('categoryId'))
@@ -38,26 +29,32 @@ export function parseVenueFilters(params: URLSearchParams): VenueFilters {
 
   const district = params.get('district') ?? ''
 
-  const priceLevelRaw = Number(params.get('priceLevel'))
-  const priceLevel =
-    Number.isInteger(priceLevelRaw) && priceLevelRaw >= 1 && priceLevelRaw <= 4 ? priceLevelRaw : null
-
   const openAtRaw = params.get('openAt') ?? ''
   const openAt = OPEN_AT_PATTERN.test(openAtRaw) ? openAtRaw : ''
-
-  const sortRaw = params.get('sort') ?? DEFAULT_SORT
-  const sort = SORT_OPTIONS.some((option) => option.value === sortRaw) ? sortRaw : DEFAULT_SORT
 
   const pageRaw = Number(params.get('page'))
   const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
 
-  const pageSizeRaw = Number(params.get('pageSize'))
-  const pageSize = isPageSize(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
-
-  return { q, categoryId, district, priceLevel, openAt, sort, page, pageSize }
+  return { q, categoryId, district, openAt, page }
 }
 
-export function toSearchParams(filters: VenueFilters): URLSearchParams {
+/** Writes the venues page state to URL params, leaving out defaults. */
+export function toVenueUrlParams(state: VenueUrlState): URLSearchParams {
+  const params = new URLSearchParams()
+  if (state.q !== '') params.set('q', state.q)
+  if (state.categoryId !== null) params.set('categoryId', String(state.categoryId))
+  if (state.district !== '') params.set('district', state.district)
+  if (state.openAt !== '') params.set('openAt', state.openAt)
+  if (state.page !== 1) params.set('page', String(state.page))
+  return params
+}
+
+/** The API filters for the venues page: its URL state with the default sort, any price and the default page size. */
+export function toVenueFilters(state: VenueUrlState): VenueFilters {
+  return { ...state, priceLevel: null, sort: DEFAULT_SORT, pageSize: DEFAULT_PAGE_SIZE }
+}
+
+export function toApiQuery(filters: VenueFilters): string {
   const params = new URLSearchParams()
   if (filters.q !== '') params.set('q', filters.q)
   if (filters.categoryId !== null) params.set('categoryId', String(filters.categoryId))
@@ -65,13 +62,6 @@ export function toSearchParams(filters: VenueFilters): URLSearchParams {
   if (filters.priceLevel !== null) params.set('priceLevel', String(filters.priceLevel))
   if (filters.openAt !== '') params.set('openAt', filters.openAt)
   if (filters.sort !== DEFAULT_SORT) params.set('sort', filters.sort)
-  if (filters.page !== 1) params.set('page', String(filters.page))
-  if (filters.pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(filters.pageSize))
-  return params
-}
-
-export function toApiQuery(filters: VenueFilters): string {
-  const params = toSearchParams(filters)
   params.set('page', String(filters.page))
   params.set('pageSize', String(filters.pageSize))
   return params.toString()
