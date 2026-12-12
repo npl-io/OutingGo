@@ -289,3 +289,81 @@ Transitions a `CONFIRMED` meetup to `COMPLETED`, unlocking reviews (`LEADER` onl
 
 - **200 OK**: `{ "data": { "meetup": MeetupDetails } }`
 - **Errors**: `403 FORBIDDEN`, `404 MEETUP_NOT_FOUND`, `409 MEETUP_INVALID_TRANSITION`
+---
+
+## Reviews
+
+### `POST /api/v1/meetups/:id/reviews`
+Creates a review for the confirmed venue of a `COMPLETED` meetup. Only `JOINED` participants (`LEADER` or `MEMBER`) may submit, once per meetup (`UNIQUE (meetup_id, user_id)`). Requires `authenticate`.
+
+- **Path Parameters**: `id` (positive integer meetup ID)
+- **Body**:
+  ```json
+  {
+    "rating": 5,
+    "comment": "Great food and quick service!"
+  }
+  ```
+  - `rating`: required integer `1..5`
+  - `comment`: optional nullable string, trimmed, max `1000` characters (blank strings are stored as `null`)
+- **201 Created**:
+  ```json
+  {
+    "data": {
+      "review": {
+        "id": 1,
+        "venueId": 12,
+        "meetupId": 7,
+        "author": {
+          "userId": 2,
+          "name": "User 2"
+        },
+        "rating": 5,
+        "comment": "Great food and quick service!",
+        "createdAt": "2026-12-12T02:30:00.000Z",
+        "updatedAt": "2026-12-12T02:30:00.000Z"
+      }
+    }
+  }
+  ```
+- **Errors**:
+  - `401 UNAUTHENTICATED`: missing or invalid bearer token
+  - `404 MEETUP_NOT_FOUND`: meetup does not exist or caller is not a `JOINED` participant
+  - `409 MEETUP_NOT_COMPLETED`: meetup is not in `COMPLETED` status
+  - `409 NO_CONFIRMED_VENUE`: meetup has no confirmed venue attached
+  - `409 REVIEW_ALREADY_EXISTS`: caller already reviewed this meetup
+  - `422 VALIDATION_ERROR`: invalid `:id`, rating outside `1..5`, non-integer rating, or comment over 1000 characters
+
+---
+
+## Error Code Reference
+
+| HTTP Status | Error Code | Meaning |
+| :---: | :--- | :--- |
+| `401` | `UNAUTHENTICATED` / `INVALID_TOKEN` | Missing, malformed, or expired JWT |
+| `401` | `INVALID_CREDENTIALS` | Wrong email or password on login |
+| `403` | `ACCOUNT_DISABLED` | User account is deactivated (`is_active = FALSE`) |
+| `403` | `FORBIDDEN` | Authenticated user lacks required role (e.g. non-Leader action) |
+| `404` | `NOT_FOUND` | Unknown route |
+| `404` | `VENUE_NOT_FOUND` | Venue does not exist, is inactive, or does not belong to meetup |
+| `404` | `MEETUP_NOT_FOUND` | Meetup does not exist or caller is not a participant |
+| `404` | `INVITE_NOT_FOUND` | Invite code does not match any meetup |
+| `404` | `CANDIDATE_NOT_FOUND` | Candidate does not belong to the meetup |
+| `404` | `PARTICIPANT_NOT_FOUND` | Target user is not in the meetup |
+| `404` | `ROUTE_NOT_FOUND` | No drivable route found between pinned origin and venue |
+| `409` | `EMAIL_TAKEN` | Email is already registered |
+| `409` | `MEETUP_NOT_OPEN` | Action requires `OPEN` meetup status |
+| `409` | `ALREADY_MEMBER` | Caller already joined the meetup |
+| `409` | `MEETUP_FULL` | Meetup already reached the 5-participant limit |
+| `409` | `LEADER_CANNOT_LEAVE` / `LEADER_CANNOT_REMOVE_SELF` | Leader must cancel instead of leaving |
+| `409` | `NOT_ENOUGH_MEMBERS` | Fewer than 2 participants pinned a location |
+| `409` | `NO_VENUE_AVAILABLE` | No active matching venue is open/reachable at meeting time |
+| `409` | `MEETUP_INVALID_TRANSITION` | Disallowed meetup status transition |
+| `409` | `LOCATION_NOT_SET` | Caller must pin a location before requesting a route |
+| `409` | `MEETUP_NOT_COMPLETED` | Reviews require `COMPLETED` meetup status |
+| `409` | `NO_CONFIRMED_VENUE` | Meetup has no confirmed venue to review |
+| `409` | `REVIEW_ALREADY_EXISTS` | Caller already submitted a review for this meetup |
+| `422` | `VALIDATION_ERROR` | Request params, query, or body failed Zod validation |
+| `422` | `OUT_OF_COVERAGE` | Coordinates are farther than `MAX_SNAP_M` from the road graph |
+| `429` | `TOO_MANY_REQUESTS` | Rate limit exceeded on auth or join endpoints |
+| `503` | `DB_UNAVAILABLE` / `GRAPH_NOT_LOADED` | Database or routing graph temporarily unavailable |
