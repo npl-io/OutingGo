@@ -3,7 +3,7 @@ import { AppError } from '../errors/AppError';
 import type { AccountRole, AuditLogQuery, UserListQuery } from '../schemas/admin.schema';
 import * as adminService from '../services/adminService';
 
-function callerId(req: Request): number {
+export function callerId(req: Request): number {
   if (req.user === undefined) {
     throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
   }
