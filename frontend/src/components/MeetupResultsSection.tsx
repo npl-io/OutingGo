@@ -1,16 +1,12 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  cancelMeetup,
-  completeMeetup,
-  confirmMeetup,
-  getResults,
-  vote,
-} from '../api/meetups';
+import { cancelMeetup, completeMeetup, confirmMeetup, getResults, vote } from '../api/meetups';
 import { ApiError } from '../api/types';
 import type { ConfirmedVenue, MeetupStatus } from '../api/types';
 import { messageForErrorCode } from '../lib/meetupFormat';
 import { findLeaders } from '../lib/voteLeaders';
+import MeetupRoute from './MeetupRoute';
 
 const PRIMARY_BUTTON_CLASS =
   'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50';
@@ -24,6 +20,7 @@ interface Props {
   status: MeetupStatus;
   isLeader: boolean;
   confirmedVenue: ConfirmedVenue | null;
+  hasLocation: boolean;
   onError: (message: string | null) => void;
 }
 
@@ -36,6 +33,7 @@ export default function MeetupResultsSection({
   status,
   isLeader,
   confirmedVenue,
+  hasLocation,
   onError,
 }: Props): ReactElement {
   const queryClient = useQueryClient();
@@ -81,6 +79,17 @@ export default function MeetupResultsSection({
   const confirmedDistrict =
     candidates.find((c) => c.venue.id === confirmedVenue?.id)?.venue.district ?? null;
   const canCancel = isLeader && (isOpen || status === 'CONFIRMED');
+
+  // One open route at a time; `slot` tells apart the banner button and the row buttons.
+  const [openRoute, setOpenRoute] = useState<{ slot: string; listKey: string } | null>(null);
+  const venueIds = candidates.map((c) => c.venue.id).sort((a, b) => a - b);
+  const listKey = `${status}|${venueIds.join(',')}`;
+  if (openRoute && openRoute.listKey !== listKey) setOpenRoute(null);
+
+  function routeProps(slot: string): { open: boolean; onToggle: () => void } {
+    const open = openRoute?.slot === slot;
+    return { open, onToggle: () => setOpenRoute(open ? null : { slot, listKey }) };
+  }
 
   function handleConfirm(candidateId: number, name: string): void {
     const ok = window.confirm(
@@ -131,6 +140,17 @@ export default function MeetupResultsSection({
           </p>
         </div>
       ) : null}
+      {(status === 'CONFIRMED' || status === 'COMPLETED') &&
+      confirmedVenue &&
+      !resultsQuery.isPending ? (
+        <MeetupRoute
+          meetupId={meetupId}
+          venueId={confirmedVenue.id}
+          venueName={confirmedVenue.name}
+          hasLocation={hasLocation}
+          {...routeProps('confirmed')}
+        />
+      ) : null}
 
       <h2 className="text-lg font-semibold text-gray-900">Voting</h2>
 
@@ -174,9 +194,7 @@ export default function MeetupResultsSection({
                     </div>
                     <div className="text-gray-700">
                       {c.voteCount} {c.voteCount === 1 ? 'vote' : 'votes'}
-                      {c.voters.length > 0
-                        ? ` · ${c.voters.map((v) => v.name).join(', ')}`
-                        : ''}
+                      {c.voters.length > 0 ? ` · ${c.voters.map((v) => v.name).join(', ')}` : ''}
                     </div>
                   </div>
                   {isOpen ? (
@@ -208,6 +226,13 @@ export default function MeetupResultsSection({
                       ) : null}
                     </div>
                   ) : null}
+                  <MeetupRoute
+                    meetupId={meetupId}
+                    venueId={c.venue.id}
+                    venueName={c.venue.name}
+                    hasLocation={hasLocation}
+                    {...routeProps(`candidate-${c.candidateId}`)}
+                  />
                 </li>
               );
             })}
